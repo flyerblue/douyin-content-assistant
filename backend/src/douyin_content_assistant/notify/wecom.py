@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 import httpx
 
-from douyin_content_assistant.core.config import NotifySettings
+from douyin_content_assistant.core.config import NotifySettings, validate_wecom_webhook
 
 WECOM_WEBHOOK_PREFIX = "https://qyapi.weixin.qq.com/cgi-bin/webhook/send"
 
@@ -40,22 +40,30 @@ class WeComBotNotifier(Notifier):
     name = "wecom"
 
     def __init__(self, webhook: str, client: httpx.Client | None = None):
-        if not webhook.startswith(WECOM_WEBHOOK_PREFIX):
-            raise ValueError("企微 webhook 必须以 https://qyapi.weixin.qq.com/cgi-bin/webhook/send 开头")
+        error = validate_wecom_webhook(webhook)
+        if error:
+            raise ValueError(error)
         self.webhook = webhook
         self._client = client
 
     def send(self, title: str, body: str) -> NotifyResult:
-        payload = {"msgtype": "text", "text": {"content": f"{title}\n\n{body}".strip()}}
-        client = self._client or httpx.Client(timeout=10)
+        content = f"{title}\n\n{body}".strip()
+        # 企微文本消息上限 2048 字节（UTF-8），超出直接拒收
+        while len(content.encode("utf-8")) > 2000:
+            content = content[:-200]
+        payload = {"msgtype": "text", "text": {"content": content}}
+        client = self._client or httpx.Client(timeout=10, follow_redirects=False)
         try:
             response = client.post(self.webhook, json=payload)
+            response.raise_for_status()
             data = response.json()
         except (httpx.HTTPError, ValueError) as exc:
             return NotifyResult(False, self.name, f"请求失败：{exc}")
         finally:
             if self._client is None:
                 client.close()
+        if not isinstance(data, dict):
+            return NotifyResult(False, self.name, "企微返回了非对象响应")
         errcode = int(data.get("errcode", -1))
         if errcode != 0:
             return NotifyResult(False, self.name, f"errcode={errcode} {data.get('errmsg', '')}")

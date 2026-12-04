@@ -1,0 +1,13 @@
+{
+  "ok": true,
+  "data": {
+    "credential_status": "valid",
+    "expires_at": "2026-12-05T21:23:05+08:00",
+    "logged_in": true,
+    "missing_scopes": [],
+    "reauthorization_required": false
+  },
+  "meta": {
+    "schema_version": "1"
+  }
+}

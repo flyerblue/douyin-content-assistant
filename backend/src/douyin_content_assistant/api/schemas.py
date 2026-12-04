@@ -1,10 +1,19 @@
-"""API 出入参模型。"""
+"""API 出入参模型与共享的行转换。"""
 
 from __future__ import annotations
 
+import json
+import sqlite3
 from typing import Any
 
 from pydantic import BaseModel, Field
+
+
+def job_out(row: sqlite3.Row | dict) -> JobOut:
+    data = dict(row)
+    data["log"] = json.loads(data.pop("log_json") or "[]")
+    data["params"] = json.loads(data.pop("params_json") or "{}")
+    return JobOut(**data)
 
 
 class AssetListItem(BaseModel):
@@ -21,6 +30,7 @@ class AssetListItem(BaseModel):
     captured_at: int
     content_kind: str
     status: str
+    level: str
     transcript_chars: int
     has_markdown: bool
     distill_status: str
@@ -48,6 +58,7 @@ class AssetPatch(BaseModel):
     status: str | None = None
     notes: str | None = None
     tags: list[str] | None = None
+    content_kind: str | None = None
 
 
 class DistillRequest(BaseModel):
@@ -60,6 +71,7 @@ class JobOut(BaseModel):
     id: int
     kind: str
     asset_id: int | None
+    asset_title: str | None = None
     status: str
     stage: str
     error: str
@@ -92,6 +104,7 @@ class EventOut(BaseModel):
     comment_cid: str
     comment_text: str
     prompt: str
+    level: str
     occurred_at: int
     processed_at: int | None
     job_id: int | None
@@ -104,6 +117,7 @@ class SettingsOut(BaseModel):
     cli_available: bool
     skills: dict[str, bool]
     agents: list[str]
+    agents_installed: dict[str, bool]
 
 
 class NotifyTestResponse(BaseModel):
@@ -120,3 +134,16 @@ class StatusOut(BaseModel):
     scheduler: dict[str, Any]
     worker: dict[str, Any]
     counts: dict[str, int]
+
+
+class SessionOut(BaseModel):
+    token: str
+
+
+class CliCheckOut(BaseModel):
+    available: bool
+    path: str
+    logged_in: bool | None
+    credential_status: str
+    expires_at: str
+    error: str

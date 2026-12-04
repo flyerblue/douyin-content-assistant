@@ -15,15 +15,15 @@ describe('hash router', () => {
   })
 
   it('builds a hash without a trailing question mark when empty', () => {
-    expect(buildHash('/jobs', new URLSearchParams())).toBe('#/jobs')
-    expect(buildHash('/jobs', new URLSearchParams({ status: 'failed' }))).toBe('#/jobs?status=failed')
+    expect(buildHash('/sync', new URLSearchParams())).toBe('#/sync')
+    expect(buildHash('/sync', new URLSearchParams({ status: 'failed' }))).toBe('#/sync?status=failed')
   })
 
   it('navigate merges changes into the current query and drops empty values', () => {
     window.location.hash = '#/assets?q=权力&status=inbox'
     navigate('/assets', { status: 'read', tag: null, page: '' })
     expect(window.location.hash).toBe('#/assets?q=%E6%9D%83%E5%8A%9B&status=read')
-    navigate('/jobs', { x: '1' })
-    expect(window.location.hash).toBe('#/jobs?x=1')
+    navigate('/sync', { x: '1' })
+    expect(window.location.hash).toBe('#/sync?x=1')
   })
 })

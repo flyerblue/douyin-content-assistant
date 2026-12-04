@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, api } from './client'
+import { ApiError, api, resetSessionToken } from './client'
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  resetSessionToken()
 })
 
 describe('api client', () => {
@@ -20,10 +21,25 @@ describe('api client', () => {
     expect(params.has('kind')).toBe(false)
   })
 
+  it('attaches the session token to write requests', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ token: 't0ken' }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await api.retryJob(3)
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/session')
+    const [url, init] = fetchMock.mock.calls[1]
+    expect(url).toBe('/api/jobs/3/retry')
+    expect((init as RequestInit).headers).toMatchObject({ 'X-DCA-Token': 't0ken' })
+  })
+
   it('surfaces the server detail text on 4xx', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: 'status 只能是 inbox' }), { status: 400 })),
+      vi.fn().mockImplementation(() =>
+        Promise.resolve(new Response(JSON.stringify({ detail: 'status 只能是 inbox' }), { status: 400 })),
+      ),
     )
     await expect(api.patchAsset(1, { status: 'bogus' })).rejects.toMatchObject({
       status: 400,

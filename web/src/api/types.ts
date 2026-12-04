@@ -4,6 +4,8 @@ export type ContentKind = 'visual' | 'content' | 'unknown'
 export type AssetStatus = 'inbox' | 'read' | 'archived'
 export type TriggerSource = 'favorite' | 'like' | 'comment'
 export type JobStatus = 'queued' | 'running' | 'done' | 'failed'
+export type Level = 'save' | 'parse' | 'distill'
+export type SkillName = 'none' | 'cangjie' | 'nuwa' | 'agent'
 
 export interface AssetListItem {
   id: number
@@ -19,6 +21,7 @@ export interface AssetListItem {
   captured_at: number
   content_kind: ContentKind
   status: AssetStatus
+  level: Level | ''
   transcript_chars: number
   has_markdown: boolean
   distill_status: string
@@ -48,6 +51,7 @@ export interface AssetFilters {
   status?: string
   tag?: string
   source?: string
+  level?: string
   page?: number
   page_size?: number
 }
@@ -62,6 +66,7 @@ export interface Job {
   id: number
   kind: 'pipeline' | 'distill' | string
   asset_id: number | null
+  asset_title: string | null
   status: JobStatus
   stage: string
   error: string
@@ -89,6 +94,7 @@ export interface TriggerEvent {
   comment_cid: string
   comment_text: string
   prompt: string
+  level: Level | ''
   occurred_at: number
   processed_at: number | null
   job_id: number | null
@@ -105,6 +111,21 @@ export interface SystemStatus {
   counts: { total: number; inbox: number; content: number; visual: number }
 }
 
+export interface CliCheck {
+  available: boolean
+  path: string
+  logged_in: boolean | null
+  credential_status: string
+  expires_at: string
+  error: string
+}
+
+export interface TriggerLevel {
+  prefix: string
+  level: Level
+  label: string
+}
+
 export interface Settings {
   cli_path: string
   poll_interval_minutes: number
@@ -113,19 +134,25 @@ export interface Settings {
     favorite: boolean
     like: boolean
     comment: boolean
-    comment_prefixes: string[]
-    agent_prefix: string
+    levels: TriggerLevel[]
+    favorite_level: Level
+    like_level: Level
     comment_lookback_hours: number
     poll_page_size: number
   }
   pipeline: {
     classify: { strategy: 'heuristic' | 'none'; min_spoken_chars: number }
     structure: { enabled: boolean }
-    distill: { skill: 'none' | 'cangjie' | 'nuwa' | 'agent'; agent: string; params: Record<string, unknown> }
+    distill: {
+      skill: SkillName
+      agent: string
+      params: Record<string, unknown>
+      min_spoken_chars: number
+    }
     notify: { provider: 'none' | 'wecom'; webhook: string; on_new_asset: boolean; on_job_failed: boolean }
   }
   skills: { cangjie_path: string; nuwa_path: string }
-  agents: { commands: Record<string, string[]>; timeout_seconds: number }
+  agents: { commands: Record<string, string[]>; timeout_seconds: number; max_prompt_chars: number }
   host: string
   port: number
 }
@@ -136,10 +163,11 @@ export interface SettingsResponse {
   cli_available: boolean
   skills: { cangjie: boolean; nuwa: boolean }
   agents: string[]
+  agents_installed: Record<string, boolean>
 }
 
 export interface DistillRequest {
-  skill: 'cangjie' | 'nuwa' | 'agent'
+  skill: Exclude<SkillName, 'none'>
   agent: string
   params: Record<string, unknown>
 }

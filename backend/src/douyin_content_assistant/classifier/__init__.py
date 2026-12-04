@@ -46,8 +46,10 @@ def analyze_transcript(text: str) -> TranscriptStats:
             urls += 1
         elif line.startswith(SCENE_PREFIXES):
             scenes += 1
+        elif line.startswith("#"):
+            continue  # 话题标签不是口播
         else:
-            spoken += len(line)
+            spoken += sum(1 for ch in line if ch.isalnum())
     return TranscriptStats(spoken, scenes, urls, total)
 
 

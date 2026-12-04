@@ -24,6 +24,7 @@ class AgentResult:
     output: str
     duration_s: float
     argv: tuple[str, ...]
+    partial: bool = False  # 超时前已经落到 {output} 文件里的内容
 
 
 class AgentError(RuntimeError):
@@ -33,17 +34,47 @@ class AgentError(RuntimeError):
 
 
 def _default_process_runner(argv: list[str], prompt: str, timeout: int) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
+    """Popen 而不是 run：超时时要连子进程树一起杀（Windows 的 .CMD 垫片会再拉起 node）。"""
+    process = subprocess.Popen(
         argv,
-        input=prompt,
-        capture_output=True,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
         encoding="utf-8",
         errors="replace",
-        timeout=timeout,
         shell=False,
-        check=False,
+        cwd=_isolated_workdir(),
     )
+    try:
+        stdout, stderr = process.communicate(input=prompt, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _kill_tree(process)
+        raise
+    return subprocess.CompletedProcess(
+        argv, process.returncode or 0, stdout=stdout or "", stderr=stderr or ""
+    )
+
+
+def _isolated_workdir() -> str:
+    """agent 在空临时目录里跑：即使它想写文件也写不到用户的工作区。"""
+    import tempfile
+
+    return tempfile.mkdtemp(prefix="dca-agent-cwd-")
+
+
+def _kill_tree(process: subprocess.Popen) -> None:
+    import os
+    import signal
+    import subprocess as _sp
+
+    try:
+        if os.name == "nt":
+            _sp.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True, check=False)
+        else:
+            os.killpg(os.getpgid(process.pid), signal.SIGKILL)
+    except (OSError, _sp.SubprocessError):
+        process.kill()
 
 
 OUTPUT_PLACEHOLDER = "{output}"
@@ -61,15 +92,19 @@ class AgentRunner:
         commands: dict[str, list[str]],
         timeout_seconds: int = 900,
         process_runner: ProcessRunner | None = None,
+        max_prompt_chars: int = 60_000,
     ):
         self.commands = {name: list(argv) for name, argv in commands.items()}
         self.timeout_seconds = timeout_seconds
+        self.max_prompt_chars = max_prompt_chars
         self._process_runner = process_runner or _default_process_runner
 
     def available(self) -> list[str]:
         return sorted(self.commands)
 
     def run(self, agent: str, prompt: str) -> AgentResult:
+        if len(prompt) > self.max_prompt_chars:
+            prompt = prompt[: self.max_prompt_chars] + "\n\n（正文因长度上限被截断）"
         argv = self.commands.get(agent)
         if not argv:
             options = ", ".join(self.available())
@@ -88,6 +123,16 @@ class AgentRunner:
                     "NOT_FOUND", f"找不到命令 {argv[0]}，请先安装 {agent} 或修改设置里的命令"
                 ) from exc
             except subprocess.TimeoutExpired as exc:
+                # 超时不等于没结果：codex 可能已把最终回复写进 {output}，有内容就当部分结果带回
+                partial = _read_output_file(output_path)
+                if partial:
+                    return AgentResult(
+                        agent=agent,
+                        output=partial,
+                        duration_s=self.timeout_seconds,
+                        argv=tuple(resolved),
+                        partial=True,
+                    )
                 raise AgentError("TIMEOUT", f"{agent} 超过 {self.timeout_seconds}s 未返回") from exc
             duration = time.monotonic() - started
             if completed.returncode != 0:

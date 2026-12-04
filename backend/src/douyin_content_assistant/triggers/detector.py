@@ -11,12 +11,13 @@ from dataclasses import dataclass, field
 from douyin_content_assistant.core.config import TriggerSettings
 from douyin_content_assistant.core.db import Database
 from douyin_content_assistant.douyin.client import DouyinCli, DouyinCliError
-from douyin_content_assistant.douyin.parsers import VideoRef
+from douyin_content_assistant.douyin.parsers import DouyinPayloadError, VideoRef
 from douyin_content_assistant.triggers.rules import TriggerRules
 
 SOURCE_FAVORITE = "favorite"
 SOURCE_LIKE = "like"
 SOURCE_COMMENT = "comment"
+MAX_PROMPT_CHARS = 2000  # 评论里的提示词上限，超出截断并在事件里保留前 2000 字
 
 
 def now_ms() -> int:
@@ -30,6 +31,7 @@ class TriggerCandidate:
     comment_cid: str = ""
     comment_text: str = ""
     prompt: str = ""
+    level: str = "parse"  # save / parse / distill，决定后续管线深度
     occurred_at: int = 0  # 毫秒
 
 
@@ -41,9 +43,11 @@ class TriggerEvent:
     comment_cid: str
     comment_text: str
     prompt: str
-    occurred_at: int
+    level: str = "parse"
+    occurred_at: int = 0
     processed_at: int | None = None
     job_id: int | None = None
+    asset_id: int | None = None
 
 
 @dataclass
@@ -64,24 +68,37 @@ class TriggerDetector:
         ts = self.clock()
         size = settings.poll_page_size
         if settings.favorite:
-            self._collect_list(SOURCE_FAVORITE, size, ts, result)
+            self._collect_list(rules, SOURCE_FAVORITE, size, ts, result)
         if settings.like:
-            self._collect_list(SOURCE_LIKE, size, ts, result)
+            self._collect_list(rules, SOURCE_LIKE, size, ts, result, level=settings.like_level)
         if settings.comment:
             self._collect_comments(settings, rules, ts, result)
         return result
 
     def _collect_list(
-        self, source: str, size: int, ts: int, result: CollectResult
+        self,
+        rules: TriggerRules,
+        source: str,
+        size: int,
+        ts: int,
+        result: CollectResult,
+        level: str | None = None,
     ):
         try:
             items = self.cli.favorites(size) if source == SOURCE_FAVORITE else self.cli.likes(size)
-        except DouyinCliError as exc:
+        except (DouyinCliError, DouyinPayloadError) as exc:
             result.errors[source] = str(exc)
             return
         for item in items:
             if item.video.video_id:
-                result.candidates.append(TriggerCandidate(source=source, video=item.video, occurred_at=ts))
+                result.candidates.append(
+                    TriggerCandidate(
+                        source=source,
+                        video=item.video,
+                        level=level or rules.favorite_level,
+                        occurred_at=ts,
+                    )
+                )
 
     def _collect_comments(
         self, settings: TriggerSettings, rules: TriggerRules, ts: int, result: CollectResult
@@ -106,7 +123,8 @@ class TriggerDetector:
                     video=VideoRef(video_id=comment.video_id),
                     comment_cid=comment.cid,
                     comment_text=comment.text,
-                    prompt=intent.prompt if intent.is_agent else "",
+                    prompt=intent.prompt[:MAX_PROMPT_CHARS],
+                    level=intent.level,
                     occurred_at=ts,
                 )
             )
@@ -118,14 +136,15 @@ class TriggerDetector:
             for cand in candidates:
                 cur = conn.execute(
                     """INSERT OR IGNORE INTO trigger_events
-                       (source, video_id, comment_cid, comment_text, prompt, occurred_at)
-                       VALUES (?, ?, ?, ?, ?, ?)""",
+                       (source, video_id, comment_cid, comment_text, prompt, level, occurred_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
                     (
                         cand.source,
                         cand.video.video_id,
                         cand.comment_cid,
                         cand.comment_text,
                         cand.prompt,
+                        cand.level,
                         cand.occurred_at,
                     ),
                 )
@@ -139,6 +158,7 @@ class TriggerDetector:
                         comment_cid=cand.comment_cid,
                         comment_text=cand.comment_text,
                         prompt=cand.prompt,
+                        level=cand.level,
                         occurred_at=cand.occurred_at,
                     )
                 )
@@ -157,9 +177,10 @@ def list_events(db: Database, limit: int = 100) -> list[TriggerEvent]:
     conn = db.read()
     try:
         rows = conn.execute(
-            """SELECT id, source, video_id, comment_cid, comment_text, prompt, occurred_at,
-                      processed_at, job_id
-               FROM trigger_events ORDER BY id DESC LIMIT ?""",
+            """SELECT e.id, e.source, e.video_id, e.comment_cid, e.comment_text, e.prompt, e.level,
+                      e.occurred_at, e.processed_at, e.job_id, a.id AS asset_id
+               FROM trigger_events e LEFT JOIN assets a ON a.video_id = e.video_id
+               ORDER BY e.id DESC LIMIT ?""",
             (limit,),
         ).fetchall()
     finally:

@@ -1,5 +1,7 @@
 """调度器 poll_once：新事件 → 预建资产 + 排队任务；重复轮询幂等；CLI 失败记入运行记录。"""
 
+import json
+
 from douyin_content_assistant.assets.repository import AssetRepository
 from douyin_content_assistant.core.config import SettingsStore
 from douyin_content_assistant.core.db import Database
@@ -21,6 +23,7 @@ def test_poll_once_creates_assets_events_and_jobs(db, data_dir):
     scheduler, _ = make_scheduler(db, data_dir)
     run = scheduler.poll_once()
     assert run["status"] == "ok" and run["found"] == 3 and run["created"] == 3
+    assert run["message"] == "扫描到 3 条，新入库 3 条"
     assert run["finished_at"] >= run["started_at"]
     assert len(list_events(db)) == 3
     assert db.scalar("SELECT COUNT(*) FROM jobs WHERE status = 'queued'") == 3
@@ -58,9 +61,12 @@ def test_comment_trigger_precreates_placeholder_asset(db, data_dir):
     scheduler, store = make_scheduler(db, data_dir)
     store.update({"triggers": {"favorite": False, "comment": True}})
     run = scheduler.poll_once()
-    assert run["created"] == 2
+    assert run["created"] == 3
     titles = [r[0] for r in db.read().execute("SELECT title FROM assets").fetchall()]
     assert all(t.startswith("评论触发 · ") for t in titles)
     events = list_events(db)
-    assert {e.prompt for e in events} == {"", "帮我总结三个要点"}
+    assert {e.level for e in events} == {"save", "parse", "distill"}
     assert all(e.processed_at and e.job_id for e in events)
+    # 任务参数里记着"是否新资产"，管线靠它决定要不要发通知
+    params = [json.loads(r[0]) for r in db.read().execute("SELECT params_json FROM jobs").fetchall()]
+    assert all(p["new_asset"] is True for p in params)

@@ -42,6 +42,8 @@ def runner(argv: list[str]) -> subprocess.CompletedProcess[str]:
         payload = load("history_comment")
     elif sub == ["video", "get"]:
         payload = load("video_get")
+    elif sub == ["auth", "status"]:
+        payload = load("auth_status")
     elif sub == ["video", "text"]:
         video_id = argv[argv.index("--video-id") + 1]
         payload = (

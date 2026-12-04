@@ -32,3 +32,15 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
     </div>
   )
 }
+
+export type NoticeTone = 'ok' | 'err' | 'info'
+
+/** 固定在视口底部右侧的反馈条：不管用户滚到哪都能看到操作结果。 */
+export function Toast({ message, tone = 'info' }: { message: string; tone?: NoticeTone }) {
+  if (!message) return null
+  return (
+    <div className={`toast toast--${tone}`} role={tone === 'err' ? 'alert' : 'status'} aria-live={tone === 'err' ? 'assertive' : 'polite'}>
+      {message}
+    </div>
+  )
+}

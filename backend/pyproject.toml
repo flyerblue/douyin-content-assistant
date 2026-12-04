@@ -1,6 +1,6 @@
 [project]
 name = "douyin-content-assistant"
-version = "0.1.0"
+version = "0.2.0"
 description = "抖音内容助手：收藏 / 点赞 / 评论触发，自动取转写、结构化为 Markdown 并管理文本资产"
 requires-python = ">=3.12,<3.13"
 license = { text = "MIT" }

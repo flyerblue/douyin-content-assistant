@@ -165,6 +165,30 @@ class DouyinCli:
             raise DouyinCliError("NOT_FOUND", "无法执行 douyin-open-cli --version") from exc
         return (completed.stdout or completed.stderr or "").strip()
 
+    def auth_status(self) -> dict:
+        """`auth status` 只查本地票据不续期；返回 {logged_in, credential_status, expires_at, needs_login}。"""
+        argv = [self.cli_path, "auth", "status"]
+        try:
+            completed = (
+                self._runner(argv) if self._runner is not None else _default_runner(argv, 15)
+            )
+        except FileNotFoundError as exc:
+            raise DouyinCliError("NOT_FOUND", "找不到 douyin-open-cli") from exc
+        except subprocess.TimeoutExpired as exc:
+            raise DouyinCliError("TIMEOUT", "auth status 超时") from exc
+        try:
+            payload = json.loads((completed.stdout or "").strip() or "{}")
+            data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+        except json.JSONDecodeError as exc:
+            raise DouyinCliError("PROCESS", "auth status 输出不是 JSON") from exc
+        needs_login = not bool(data.get("logged_in")) or data.get("reauthorization_required") is True
+        return {
+            "logged_in": bool(data.get("logged_in")),
+            "credential_status": str(data.get("credential_status") or ""),
+            "expires_at": str(data.get("expires_at") or ""),
+            "needs_login": needs_login,
+        }
+
 
 def _nested_log_id(payload: dict) -> str:
     data = payload.get("data")

@@ -2,18 +2,26 @@
 
 `create_app` 是唯一的组装点：谁依赖谁在这里说清（见设计说明 §5）。测试可以注入假的 CLI / agent，
 并以 `start_threads=False` 关掉后台线程。
+
+安全边界：只监听本机；校验 Host 防 DNS rebinding；写请求必须带每次启动随机生成的令牌
+（页面自己从 /api/session 取），恶意网页既读不到令牌也过不了自定义头的 CORS 预检。
 """
 
 from __future__ import annotations
 
 import argparse
+import json
+import secrets
+import sys
 import threading
 import time
 import webbrowser
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from douyin_content_assistant import __version__
@@ -24,12 +32,66 @@ from douyin_content_assistant.api.routes_system import router as system_router
 from douyin_content_assistant.assets.repository import AssetRepository
 from douyin_content_assistant.core.config import SettingsStore, default_data_dir
 from douyin_content_assistant.core.db import Database
-from douyin_content_assistant.douyin.client import DouyinCli
+from douyin_content_assistant.douyin.client import DouyinCli, resolve_cli_path
 from douyin_content_assistant.jobs.scheduler import Scheduler
 from douyin_content_assistant.jobs.worker import Worker
 from douyin_content_assistant.notify.wecom import DynamicNotifier, Notifier
 from douyin_content_assistant.pipeline.runner import JobRecord, PipelineRunner
 from douyin_content_assistant.triggers.detector import TriggerDetector
+
+ALLOWED_HOSTS = {"127.0.0.1", "localhost", "::1"}
+WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+class SettingsBoundCli(DouyinCli):
+    """每次调用时按当前设置解析 CLI 路径，设置页改完立刻生效。"""
+
+    def __init__(self, store: SettingsStore):
+        super().__init__("")
+        self._store = store
+
+    @property
+    def cli_path(self) -> str:  # type: ignore[override]
+        return resolve_cli_path(self._store.get().cli_path)
+
+    @cli_path.setter
+    def cli_path(self, value: str) -> None:  # 父类构造函数会赋值，这里忽略
+        return None
+
+
+def _settings_bound_agents(store: SettingsStore):
+    from douyin_content_assistant.agents.runner import AgentRunner
+
+    class SettingsBoundAgents(AgentRunner):
+        def __init__(self) -> None:
+            super().__init__({})
+            self._store = store
+
+        @property
+        def commands(self):  # type: ignore[override]
+            return {k: list(v) for k, v in self._store.get().agents.commands.items()}
+
+        @commands.setter
+        def commands(self, value) -> None:
+            pass
+
+        @property
+        def timeout_seconds(self) -> int:  # type: ignore[override]
+            return self._store.get().agents.timeout_seconds
+
+        @timeout_seconds.setter
+        def timeout_seconds(self, value: int) -> None:
+            pass
+
+        @property
+        def max_prompt_chars(self) -> int:  # type: ignore[override]
+            return self._store.get().agents.max_prompt_chars
+
+        @max_prompt_chars.setter
+        def max_prompt_chars(self, value: int) -> None:
+            pass
+
+    return SettingsBoundAgents()
 
 
 def default_web_dist() -> Path:
@@ -39,6 +101,27 @@ def default_web_dist() -> Path:
         if (candidate / "index.html").is_file():
             return candidate
     return here.parent.parent.parent / "web" / "dist"
+
+
+def recover_interrupted(db: Database) -> dict:
+    """进程重启后把上次被硬杀的任务收尾：running 的任务重新排队，运行记录与蒸馏状态标失败。"""
+    stamp = int(time.time() * 1000)
+    note = json.dumps(
+        [{"ts": stamp, "stage": "log", "message": "进程重启，任务重新排队"}], ensure_ascii=False
+    )
+    with db.transaction() as conn:
+        jobs = conn.execute(
+            "UPDATE jobs SET status = 'queued', stage = '', log_json = ? WHERE status = 'running'", (note,)
+        ).rowcount
+        runs = conn.execute(
+            "UPDATE runs SET status = 'failed', finished_at = ?, message = '进程重启，检查被中断' "
+            "WHERE status = 'running'",
+            (stamp,),
+        ).rowcount
+        assets = conn.execute(
+            "UPDATE assets SET distill_status = 'failed' WHERE distill_status IN ('running', 'queued')"
+        ).rowcount
+    return {"jobs": jobs, "runs": runs, "assets": assets}
 
 
 def create_app(
@@ -55,11 +138,11 @@ def create_app(
     data_dir.mkdir(parents=True, exist_ok=True)
     settings_store = settings_store or SettingsStore(data_dir)
     db = Database(data_dir / "douyin-content-assistant.db")
-    settings = settings_store.get()
+    recover_interrupted(db)
     assets = AssetRepository(db)
-    cli = cli or DouyinCli(settings.cli_path)
+    cli = cli or SettingsBoundCli(settings_store)
     notifier = notifier or DynamicNotifier(settings_store)
-    agents = agents if agents is not None else _default_agents(settings)
+    agents = agents if agents is not None else _settings_bound_agents(settings_store)
     pipeline = PipelineRunner(db, assets, cli, agents, notifier, settings_store, data_dir)
     detector = TriggerDetector(cli, db)
 
@@ -67,11 +150,21 @@ def create_app(
     worker: Worker | None = None
     if start_threads:
         scheduler = Scheduler(db, detector, assets, settings_store)
-        worker = Worker(db, _make_handler(pipeline))
+        worker = Worker(db, _make_handler(pipeline, settings_store, notifier))
         scheduler.start()
         worker.start()
 
-    app = FastAPI(title="抖音内容助手", version=__version__, lifespan=_lifespan)
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        yield
+        ctx = app.state.ctx
+        if ctx.scheduler:
+            ctx.scheduler.stop()
+        if ctx.worker:
+            ctx.worker.stop()
+
+    app = FastAPI(title="抖音内容助手", version=__version__, lifespan=lifespan)
+    app.state.token = secrets.token_urlsafe(24)
     app.state.ctx = AppContext(
         db=db,
         settings=settings_store,
@@ -90,41 +183,47 @@ def create_app(
     app.include_router(tags_router)
     if (dist / "index.html").is_file():
         app.mount("/", StaticFiles(directory=str(dist), html=True), name="web")
+
+    @app.middleware("http")
+    async def guard(request: Request, call_next):
+        host = (request.headers.get("host") or "").split(":")[0].strip("[]").lower()
+        if host not in ALLOWED_HOSTS:
+            return JSONResponse(status_code=403, content={"detail": "只接受本机访问"})
+        if request.method in WRITE_METHODS:
+            origin = request.headers.get("origin")
+            if origin:
+                try:
+                    origin_host = (urlsplit(origin).hostname or "").lower()
+                except ValueError:
+                    origin_host = ""
+                if origin_host not in ALLOWED_HOSTS:
+                    return JSONResponse(status_code=403, content={"detail": "拒绝跨站写请求"})
+            if request.headers.get("x-dca-token") != app.state.token:
+                return JSONResponse(status_code=403, content={"detail": "缺少本机会话令牌"})
+        return await call_next(request)
+
     return app
 
 
-@asynccontextmanager
-async def _lifespan(app: FastAPI):
-    yield
-    ctx = app.state.ctx
-    if ctx.scheduler:
-        ctx.scheduler.stop()
-    if ctx.worker:
-        ctx.worker.stop()
-
-
-def app_factory() -> FastAPI:
-    """`uvicorn douyin_content_assistant.main:app_factory --factory` 的开发入口，数据目录用默认位置。"""
-    return create_app(default_data_dir())
-
-
-def _default_agents(settings):
-    from douyin_content_assistant.agents.runner import AgentRunner
-
-    return AgentRunner(settings.agents.commands, settings.agents.timeout_seconds)
-
-
-def _make_handler(pipeline: PipelineRunner):
-    """Worker 拿到任务后按类型分派；蒸馏任务的参数存在 jobs.params_json。"""
+def _make_handler(pipeline: PipelineRunner, settings: SettingsStore, notifier: Notifier):
+    """Worker 拿到任务后按类型分派；失败时按设置推企微。"""
 
     def handle(job: JobRecord) -> None:
-        if job.kind == "pipeline":
-            pipeline.run(job)
-            return
-        params = job.params or {}
-        pipeline.run_distill(
-            job, params.get("skill", "agent"), params.get("agent", "claude"), params.get("params", {})
-        )
+        try:
+            if job.kind == "pipeline":
+                pipeline.run(job)
+                return
+            params = job.params or {}
+            pipeline.run_distill(
+                job, params.get("skill", "agent"), params.get("agent", "claude"), params.get("params", {})
+            )
+        except Exception as exc:
+            if settings.get().pipeline.notify.on_job_failed:
+                try:
+                    notifier.send("抖音内容助手 · 任务失败", f"任务 #{job.id}：{str(exc)[:300]}")
+                except Exception:  # 通知失败不能盖住原始错误
+                    pass
+            raise
 
     return handle
 
@@ -166,6 +265,11 @@ def _open_browser_when_ready(url: str) -> None:
         webbrowser.open(url)
 
 
+def app_factory() -> FastAPI:
+    """`uvicorn douyin_content_assistant.main:app_factory --factory` 的开发入口，数据目录用默认位置。"""
+    return create_app(default_data_dir())
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="douyin-content-assistant", description="抖音内容助手")
     parser.add_argument("--data-dir", type=Path, default=default_data_dir(), help="数据目录")
@@ -183,6 +287,9 @@ def main(argv: list[str] | None = None) -> int:
     settings_store = SettingsStore(args.data_dir)
     settings = settings_store.get()
     host = args.host or settings.host
+    if host not in ALLOWED_HOSTS:
+        print(f"只允许监听本机地址（{'/'.join(sorted(ALLOWED_HOSTS))}），当前：{host}", file=sys.stderr)
+        return 2
     port = args.port or settings.port
     url = f"http://{host}:{port}"
     use_window = args.window or (not args.browser and _pywebview_available())

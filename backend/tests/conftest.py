@@ -29,6 +29,7 @@ def fixture_responses() -> dict[str, object]:
         "history comment": load_fixture("history_comment"),
         "video text": load_fixture("video_text"),
         "video get": load_fixture("video_get"),
+        "auth status": load_fixture("auth_status"),
     }
 
 
@@ -72,4 +73,7 @@ def app(data_dir, fake_cli, fake_agent):
 
 @pytest.fixture
 def client(app) -> TestClient:
-    return TestClient(app)
+    # 服务只认本机 Host；写请求要带会话令牌，和页面行为一致
+    client = TestClient(app, base_url="http://127.0.0.1")
+    client.headers["X-DCA-Token"] = client.get("/api/session").json()["token"]
+    return client

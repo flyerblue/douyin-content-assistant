@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react'
 
 // 后端用静态文件托管页面，没有 SPA 回退，所以路由放在 hash 里：#/assets?status=inbox&q=…
-export type RoutePath = '/assets' | '/jobs' | '/triggers' | '/settings'
+export type RoutePath = '/assets' | '/sync' | '/settings'
 
 export interface Route {
   path: RoutePath
   params: URLSearchParams
 }
 
-const VALID: RoutePath[] = ['/assets', '/jobs', '/triggers', '/settings']
+const VALID: RoutePath[] = ['/assets', '/sync', '/settings']
 
 export function parseHash(hash: string): Route {
   const raw = hash.replace(/^#/, '') || '/'

@@ -68,7 +68,8 @@ def test_export_json_and_markdown(client):
 def test_distill_job_validation_and_lifecycle(client):
     asset = seed(client)
     assert client.post(f"/api/assets/{asset.id}/distill", json={"skill": "none"}).status_code == 400
-    assert client.post(f"/api/assets/{asset.id}/distill", json={"skill": "nuwa"}).status_code == 400
+    assert client.post(f"/api/assets/{asset.id}/distill", json={"skill": "agent", "params": {}}).status_code == 400
+    assert client.post(f"/api/assets/{asset.id}/distill", json={"skill": "cangjie", "agent": "nope"}).status_code == 400
     assert client.post(f"/api/assets/{asset.id}/distill", json={"skill": "agent", "params": {}}).status_code == 400
     created = client.post(f"/api/assets/{asset.id}/distill", json={"skill": "nuwa", "agent": "codex", "params": {"subject": "芒格"}})
     assert created.status_code == 202
@@ -105,9 +106,11 @@ def test_settings_roundtrip_and_validation(client):
 
 def test_notify_test_requires_config(client):
     assert client.post("/api/notify/test").status_code == 400
-    client.put("/api/settings", json={"pipeline": {"notify": {"provider": "wecom", "webhook": "https://bad.example.com"}}})
+    bad = client.put("/api/settings", json={"pipeline": {"notify": {"provider": "wecom", "webhook": "https://bad.example.com"}}})
+    assert bad.status_code == 400  # 非企微域名在保存时就拦下
+    client.put("/api/settings", json={"pipeline": {"notify": {"provider": "wecom", "webhook": "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=bad"}}})
     result = client.post("/api/notify/test")
-    assert result.status_code == 200 and result.json()["ok"] is False
+    assert result.status_code == 200 and result.json()["ok"] is False  # 格式不对按"未送达"返回，不 500
 
 
 def test_status_and_poll(client):

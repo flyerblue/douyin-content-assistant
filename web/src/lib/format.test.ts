@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { displayTitle, formatCount, formatDateTime, formatDuration, STATUS_LABELS } from './format'
+import { describeError, displayTitle, formatCount, formatDateTime, formatDuration, stageLabel, LEVEL_LABELS, RUN_STATUS_LABELS, STATUS_LABELS } from './format'
 
 describe('format helpers', () => {
   it('formats timestamps and falls back to a dash', () => {
@@ -23,6 +23,16 @@ describe('format helpers', () => {
   it('falls back to the video id when the title is blank', () => {
     expect(displayTitle('  ', '123')).toBe('未命名作品 123')
     expect(displayTitle('标题', '123')).toBe('标题')
+  })
+
+  it('translates stages, run status and server errors into user language', () => {
+    expect(stageLabel('distill')).toBe('AI 蒸馏')
+    expect(RUN_STATUS_LABELS.partial).toBe('部分失败')
+    expect(LEVEL_LABELS.distill).toBe('蒸馏')
+    expect(describeError('1 validation error for Settings triggers.poll_page_size Input should be less_than_or_equal_to 30')).toMatch(/每次检查条数/)
+    expect(describeError('[AUTH_REQUIRED] login')).toMatch(/auth login/)
+    expect(describeError('[TIMEOUT] x')).toMatch(/超时/)
+    expect(describeError('随便一句话')).toBe('随便一句话')
   })
 
   it('has labels for every status', () => {

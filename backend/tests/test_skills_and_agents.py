@@ -22,7 +22,7 @@ def test_cangjie_prompt_contains_skill_params_and_content():
     assert SKILL_TEXT in prompt
     assert '"focus": "决策框架"' in prompt
     assert CONTENT in prompt
-    assert "不要向我提问" in prompt
+    assert "禁止提问" in prompt and "禁止调用任何工具" in prompt
 
 
 def test_nuwa_requires_subject():
@@ -36,7 +36,8 @@ def test_agent_skill_uses_prompt_param_and_ignores_skill_text():
     with pytest.raises(SkillError):
         build_prompt("agent", {}, CONTENT, None)
     prompt = build_prompt("agent", {"prompt": "总结三点"}, CONTENT, None)
-    assert "<任务>\n总结三点" in prompt and CONTENT in prompt
+    assert "<task>\n总结三点" in prompt and CONTENT in prompt
+    assert "禁止提问" in prompt  # 自定义提示词同样受无人值守协议约束
 
 
 def test_missing_skill_text_and_unknown_skill():
@@ -143,3 +144,62 @@ def test_output_placeholder_prefers_file_over_stdout(monkeypatch):
     import glob
 
     assert not glob.glob(result.argv[-1])
+
+
+def test_unattended_protocol_overrides_skill_and_isolates_data():
+    from douyin_content_assistant.pipeline.skills import SKIPPED_MARK
+
+    prompt = build_prompt("cangjie", {"focus": "决策框架", "max_units": 2}, "# 视频标题\n\n转写正文……", SKILL_TEXT, spoken_chars=500)
+    assert prompt.startswith("# 运行协议")
+    assert "禁止提问" in prompt and "禁止调用任何工具" in prompt and SKIPPED_MARK in prompt
+    assert "不超过 3500 字" in prompt and "不超过 2 个" in prompt  # 短片档位 + 参数覆盖单元数
+    assert prompt.index("<task>") < prompt.index("<skill_spec>")  # 任务在 skill 说明前
+    import re
+
+    tag = re.search(r"<(source_content_[0-9a-f]{8})>", prompt).group(1)
+    assert f"</{tag}>" in prompt and "数据结束。请严格按 <task>" in prompt
+    assert "<视频内容>" not in prompt
+
+
+def test_size_tiers():
+    from douyin_content_assistant.pipeline.skills import size_for
+
+    assert size_for(500) == (3500, 3)
+    assert size_for(5000) == (6000, 5)
+    assert size_for(15000) == (8000, 6)
+    assert size_for(40000) == (10000, 8)
+
+
+def test_clean_and_validate_distill_output():
+    from douyin_content_assistant.pipeline.skills import clean_distill_output, validate_distill_output
+
+    raw = "<thinking>内部推理</thinking>\n好的，下面是总结：\n\```markdown\n# 标题\n\n## 要点\n- 一\n```\n"
+    cleaned = clean_distill_output(raw)
+    assert cleaned.startswith("# 标题") and "好的" not in cleaned and "```" not in cleaned
+    assert validate_distill_output("# 标题\n\n" + "正文" * 60).status == "done"
+    assert validate_distill_output("太短").status == "invalid"
+    stuck = "我已经读完内容，请确认是否继续下一阶段？你希望聚焦哪个方向？" + "。" * 100
+    assert validate_distill_output(stuck).status == "invalid"
+    skipped = "# 蒸馏跳过：纯音乐\n\n- **判定**：INSUFFICIENT_CONTENT\n- **原因**：无有效观点\n"
+    assert validate_distill_output(skipped).status == "skipped"
+
+
+def test_strip_url_lines():
+    from douyin_content_assistant.pipeline.skills import strip_url_lines
+
+    assert strip_url_lines("口播\nhttps://x/y.jpg\n画面") == "口播\n画面"
+
+
+def test_timeout_with_output_file_returns_partial(monkeypatch):
+    """超时但 {output} 文件已有内容：当部分结果返回，而不是报超时。"""
+    from douyin_content_assistant.agents import runner as runner_module
+
+    def runner(argv, prompt, timeout):
+        path = argv[argv.index("--out") + 1]
+        from pathlib import Path
+        Path(path).write_text("部分结果", encoding="utf-8")
+        raise subprocess.TimeoutExpired(argv, timeout)
+
+    monkeypatch.setattr(runner_module.shutil, "which", lambda name: sys.executable)
+    result = AgentRunner({"x": ["py", "--out", runner_module.OUTPUT_PLACEHOLDER]}, timeout_seconds=5, process_runner=runner).run("x", "p")
+    assert result.partial is True and result.output == "部分结果"

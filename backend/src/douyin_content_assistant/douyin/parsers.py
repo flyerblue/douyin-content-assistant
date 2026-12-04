@@ -6,7 +6,11 @@ CLI 约定：外层 `{"ok": bool, "data": {...}, "error": {...}?}`，业务数�
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
+
+# 作品 ID 来自外部 JSON，会拼进文件名：只放行安全字符
+_VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
 @dataclass(frozen=True)
@@ -83,16 +87,18 @@ def _cover_url(video_info: dict) -> str:
     urls = cover.get("UrlList")
     if isinstance(urls, list):
         for item in urls:
-            if isinstance(item, str) and item:
+            if isinstance(item, str) and item.startswith(("http://", "https://")):
                 return item
-            if isinstance(item, dict) and item.get("URL"):
+            if isinstance(item, dict) and str(item.get("URL", "")).startswith(("http://", "https://")):
                 return str(item["URL"])
     return ""
 
 
 def _clean_share_url(url: str) -> str:
-    """分享链接带 did / iid 等设备追踪参数，落盘前只保留到路径。"""
-    return url.split("?", 1)[0] if url else ""
+    """分享链接带 did / iid 等设备追踪参数，落盘前只保留到路径；非 http(s) 一律丢弃。"""
+    if not url.startswith(("http://", "https://")):
+        return ""
+    return url.split("?", 1)[0]
 
 
 def _video_from_item_info(item_info: dict, related: dict | None) -> VideoRef:
@@ -100,6 +106,8 @@ def _video_from_item_info(item_info: dict, related: dict | None) -> VideoRef:
     if not isinstance(base, dict) or base.get("Id") is None:
         raise DouyinPayloadError("ItemInfo.BaseInfo.Id 缺失")
     video_id = str(base["Id"])
+    if not _VIDEO_ID_RE.match(video_id):
+        raise DouyinPayloadError(f"非法作品 ID: {video_id[:40]!r}")
     author_name, author_unique = _author_from_related(related or {}, video_id)
     share = item_info.get("ShareInfo") if isinstance(item_info.get("ShareInfo"), dict) else {}
     stats_raw = item_info.get("StatisticsInfo") if isinstance(item_info.get("StatisticsInfo"), dict) else {}
@@ -129,18 +137,28 @@ def _video_from_item_info(item_info: dict, related: dict | None) -> VideoRef:
 
 
 def parse_engagement_list(payload: dict) -> list[EngagementItem]:
-    """解析 `user favorites` / `user likes`：`data.data.Items[]`（兼容 `AwemeList`）。"""
+    """解析 `user favorites` / `user likes`：`data.data.Items[]`（兼容 `AwemeList`）。单条畸形不拖垮整页。"""
     data = _nested(payload, "data", "data")
     items = data.get("Items") or data.get("AwemeList") or []
+    if not isinstance(items, list):
+        raise DouyinPayloadError("作品列表字段不是数组")
     result: list[EngagementItem] = []
     for raw in items:
         if not isinstance(raw, dict) or not isinstance(raw.get("ItemInfo"), dict):
             continue
-        marker = raw["ItemInfo"].get("MarkerInfo") or {}
-        status = raw["ItemInfo"].get("StatusInfo") or {}
+        if not isinstance(raw.get("RelatedUserInfo", {}), dict):
+            raw["RelatedUserInfo"] = {}
+        marker = raw["ItemInfo"].get("MarkerInfo")
+        marker = marker if isinstance(marker, dict) else {}
+        status = raw["ItemInfo"].get("StatusInfo")
+        status = status if isinstance(status, dict) else {}
+        try:
+            video = _video_from_item_info(raw["ItemInfo"], raw.get("RelatedUserInfo"))
+        except DouyinPayloadError:
+            continue  # 一条坏数据不该让整个来源失败
         result.append(
             EngagementItem(
-                video=_video_from_item_info(raw["ItemInfo"], raw.get("RelatedUserInfo")),
+                video=video,
                 collected=bool(marker.get("IsCollected")),
                 digged=bool(status.get("IsUserDigged")),
             )

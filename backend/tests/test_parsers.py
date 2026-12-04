@@ -37,7 +37,7 @@ def test_parse_likes_accepts_aweme_list_key():
 
 def test_parse_comment_history():
     comments = parse_comment_history(load_fixture("history_comment"))
-    assert [c.text for c in comments] == ["解析 这个讲得很清楚", "jx 帮我总结三个要点", "普通评论不触发"]
+    assert [c.text for c in comments] == ["bc #方法论 存一下", "jx 帮我总结三个要点", "zl 提炼方法论"]
     assert all(c.video_id for c in comments)
     assert comments[0].created_at > 0
 
@@ -50,9 +50,16 @@ def test_parse_video_text_and_get():
     assert parse_video_get(load_fixture("video_get"), "999") is None
 
 
-def test_parse_rejects_item_without_id():
+def test_parse_skips_bad_items_but_rejects_bad_ids_in_detail():
+    bad = {"data": {"data": {"Items": [{"ItemInfo": {"BaseInfo": {}}}, "junk", {"ItemInfo": "x"}]}}}
+    assert parse_engagement_list(bad) == []  # 单条坏数据不拖垮整页
     with pytest.raises(DouyinPayloadError):
-        parse_engagement_list({"data": {"data": {"Items": [{"ItemInfo": {"BaseInfo": {}}}]}}})
+        parse_video_get(
+            {"data": {"data": {"VideoInfo": {"../etc": {"ItemInfo": {"BaseInfo": {"Id": "../etc"}}}}}}},
+            "../etc",
+        )
+    with pytest.raises(DouyinPayloadError):
+        parse_engagement_list({"data": {"data": {"Items": "not-a-list"}}})
 
 
 def test_parse_tolerates_empty_payload():

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -35,17 +36,21 @@ class Worker(threading.Thread):
 
     def run(self) -> None:  # noqa: D401 - 线程入口
         while not self._stop_event.is_set():
-            job = self.claim()
-            if job is None:
-                self._stop_event.wait(self.idle_sleep)
-                continue
-            self.processed += 1
             try:
-                self.handler(job)
-            except Exception as exc:  # 任务失败只影响自己，线程必须活着
-                self.finish(job.id, "failed", str(exc))
-            else:
-                self.finish(job.id, "done", "")
+                job = self.claim()
+                if job is None:
+                    self._stop_event.wait(self.idle_sleep)
+                    continue
+                self.processed += 1
+                try:
+                    self.handler(job)
+                except Exception as exc:  # 任务失败只影响自己，线程必须活着
+                    self.finish(job.id, "failed", str(exc))
+                else:
+                    self.finish(job.id, "done", "")
+            except Exception as exc:  # 领取 / 收尾自身出错（坏 JSON、锁）：退避后继续，别让队列停摆
+                print(f"[dca-worker] 轮询异常，1 秒后继续：{exc}", file=sys.stderr)
+                self._stop_event.wait(1.0)
 
     def claim(self) -> JobRecord | None:
         """原子领取最早的 queued 任务：同一事务内读取并置为 running。"""

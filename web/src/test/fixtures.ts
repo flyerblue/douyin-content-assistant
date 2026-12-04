@@ -15,6 +15,7 @@ export function makeItem(overrides: Partial<AssetListItem> = {}): AssetListItem 
     captured_at: new Date(2026, 11, 4, 19, 30).getTime(),
     content_kind: 'content',
     status: 'inbox',
+    level: 'parse',
     transcript_chars: 25928,
     has_markdown: true,
     distill_status: 'none',

@@ -1,8 +1,8 @@
-"""系统路由：健康 / 状态 / 任务 / 触发事件与轮询 / 设置 / 通知测试。"""
+"""系统路由：健康 / 会话 / 状态 / 任务 / 触发事件与轮询 / 设置 / CLI 自检 / 通知测试。"""
 
 from __future__ import annotations
 
-import json
+import shutil
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -10,16 +10,19 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from douyin_content_assistant import __version__
 from douyin_content_assistant.api.context import AppContext
 from douyin_content_assistant.api.schemas import (
+    CliCheckOut,
     EventOut,
     JobListResponse,
     JobOut,
     NotifyTestResponse,
     RunOut,
+    SessionOut,
     SettingsOut,
     StatusOut,
+    job_out,
 )
-from douyin_content_assistant.core.config import Settings
-from douyin_content_assistant.douyin.client import cli_available
+from douyin_content_assistant.core.config import Settings, validate_wecom_webhook
+from douyin_content_assistant.douyin.client import DouyinCliError, cli_available
 from douyin_content_assistant.jobs.scheduler import PollBusy, list_runs
 from douyin_content_assistant.notify.wecom import build_notifier
 from douyin_content_assistant.pipeline.skills import load_skill_text, skill_paths
@@ -27,16 +30,12 @@ from douyin_content_assistant.triggers.detector import list_events
 
 router = APIRouter(prefix="/api", tags=["system"])
 
+# 这些键只认配置文件 / 命令行，不允许通过 HTTP 改（监听地址被改成 0.0.0.0 就不再是"只监听本机"了）
+HTTP_IMMUTABLE_SETTINGS = {"host", "port"}
+
 
 def _ctx(request: Request) -> AppContext:
     return request.app.state.ctx
-
-
-def _job_out(row) -> JobOut:
-    data = dict(row)
-    data["log"] = json.loads(data.pop("log_json") or "[]")
-    data["params"] = json.loads(data.pop("params_json") or "{}")
-    return JobOut(**data)
 
 
 def _settings_out(ctx: AppContext, settings: Settings) -> SettingsOut:
@@ -46,12 +45,23 @@ def _settings_out(ctx: AppContext, settings: Settings) -> SettingsOut:
         cli_available=cli_available(ctx.cli.cli_path),
         skills={name: load_skill_text(path) is not None for name, path in skill_paths(settings).items()},
         agents=list(ctx.pipeline.agents.available()),
+        agents_installed={
+            name: bool(shutil.which(argv[0]) or Path(argv[0]).expanduser().is_file())
+            for name, argv in settings.agents.commands.items()
+            if argv
+        },
     )
 
 
 @router.get("/health")
 def health() -> dict:
     return {"ok": True, "version": __version__}
+
+
+@router.get("/session", response_model=SessionOut)
+def session(request: Request) -> SessionOut:
+    """页面启动时取写请求令牌；同源才读得到，Host 校验挡住 DNS rebinding。"""
+    return SessionOut(token=request.app.state.token)
 
 
 @router.get("/system/status", response_model=StatusOut)
@@ -78,6 +88,33 @@ def status(request: Request) -> StatusOut:
     )
 
 
+@router.post("/system/cli-check", response_model=CliCheckOut)
+def cli_check(request: Request) -> CliCheckOut:
+    """显式自检：CLI 在不在、登录态有没有过期。跑一次 `auth status` 子进程，所以不放进轮询的 status 里。"""
+    ctx = _ctx(request)
+    path = ctx.cli.cli_path
+    available = cli_available(path)
+    if not available:
+        return CliCheckOut(
+            available=False, path=path, logged_in=None, credential_status="", expires_at="",
+            error="未找到 douyin-open-cli，请先安装官方 CLI",
+        )
+    try:
+        result = ctx.cli.auth_status()
+    except DouyinCliError as exc:
+        return CliCheckOut(
+            available=True, path=path, logged_in=None, credential_status="", expires_at="", error=str(exc)
+        )
+    return CliCheckOut(
+        available=True,
+        path=path,
+        logged_in=result["logged_in"],
+        credential_status=result["credential_status"],
+        expires_at=result["expires_at"],
+        error="登录态失效，请在终端执行 douyin-open-cli auth login" if result["needs_login"] else "",
+    )
+
+
 @router.get("/jobs", response_model=JobListResponse)
 def list_jobs(
     request: Request, status_: str = Query("", alias="status"), limit: int = Query(50, ge=1, le=200)
@@ -87,24 +124,32 @@ def list_jobs(
     try:
         where, params = ("WHERE status = ?", (status_,)) if status_ else ("", ())
         total = conn.execute(f"SELECT COUNT(*) FROM jobs {where}", params).fetchone()[0]
+        # 带上资产标题，前端不用再为每个任务拉一次资产详情
         rows = conn.execute(
-            f"SELECT * FROM jobs {where} ORDER BY id DESC LIMIT ?", (*params, limit)
+            f"""SELECT j.*, a.title AS asset_title FROM jobs j
+                LEFT JOIN assets a ON a.id = j.asset_id {where.replace('status', 'j.status')}
+                ORDER BY j.id DESC LIMIT ?""",
+            (*params, limit),
         ).fetchall()
     finally:
         conn.close()
-    return JobListResponse(items=[_job_out(r) for r in rows], total=int(total))
+    return JobListResponse(items=[job_out(r) for r in rows], total=int(total))
 
 
 @router.get("/jobs/{job_id}", response_model=JobOut)
 def get_job(job_id: int, request: Request) -> JobOut:
     conn = _ctx(request).db.read()
     try:
-        row = conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        row = conn.execute(
+            """SELECT j.*, a.title AS asset_title FROM jobs j
+               LEFT JOIN assets a ON a.id = j.asset_id WHERE j.id = ?""",
+            (job_id,),
+        ).fetchone()
     finally:
         conn.close()
     if row is None:
         raise HTTPException(404, "任务不存在")
-    return _job_out(row)
+    return job_out(row)
 
 
 @router.post("/jobs/{job_id}/retry", response_model=JobOut)
@@ -118,18 +163,13 @@ def retry_job(job_id: int, request: Request) -> JobOut:
         if cur.rowcount != 1:
             raise HTTPException(409, "只有失败或已完成的任务可以重试")
         row = conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
-    return _job_out(row)
+    return job_out(row)
 
 
 @router.get("/triggers/events", response_model=list[EventOut])
 def events(request: Request, limit: int = Query(100, ge=1, le=500)) -> list[EventOut]:
-    """事件列表顺带给出对应资产 id，前端可以直接跳详情。"""
-    ctx = _ctx(request)
-    result: list[EventOut] = []
-    for event in list_events(ctx.db, limit):
-        asset = ctx.assets.get_by_video_id(event.video_id)
-        result.append(EventOut(**event.__dict__, asset_id=asset.id if asset else None))
-    return result
+    """事件列表已带对应资产 id（一条 SQL），前端可以直接跳详情。"""
+    return [EventOut(**e.__dict__) for e in list_events(_ctx(request).db, limit)]
 
 
 @router.post("/triggers/poll", response_model=RunOut)
@@ -157,6 +197,13 @@ def get_settings(request: Request) -> SettingsOut:
 @router.put("/settings", response_model=SettingsOut)
 def put_settings(body: dict, request: Request) -> SettingsOut:
     ctx = _ctx(request)
+    for key in HTTP_IMMUTABLE_SETTINGS:
+        body.pop(key, None)
+    webhook = (body.get("pipeline") or {}).get("notify", {}).get("webhook")
+    if webhook:
+        error = validate_wecom_webhook(str(webhook))
+        if error:
+            raise HTTPException(400, error)
     try:
         settings = ctx.settings.update(body)
     except ValueError as exc:  # pydantic 校验错误是 ValueError 子类
@@ -166,7 +213,7 @@ def put_settings(body: dict, request: Request) -> SettingsOut:
 
 @router.post("/notify/test", response_model=NotifyTestResponse)
 def notify_test(request: Request) -> NotifyTestResponse:
-    """只读探测：复用当前设置发一条测试消息；未配置时不发。"""
+    """只读探测：复用当前已保存的设置发一条测试消息；未配置时不发。"""
     ctx = _ctx(request)
     notify = ctx.settings.get().pipeline.notify
     if notify.provider == "none" or not notify.webhook:

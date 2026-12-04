@@ -11,6 +11,7 @@ import sqlite3
 import time
 from dataclasses import dataclass, field
 
+from douyin_content_assistant.core.config import LEVEL_RANK
 from douyin_content_assistant.core.db import Database
 from douyin_content_assistant.douyin.parsers import VideoRef
 
@@ -35,6 +36,7 @@ _UPDATABLE = {
     "markdown_path",
     "distill",
     "distill_status",
+    "level",
     "stats_json",
     "notes",
 }
@@ -60,6 +62,7 @@ class Asset:
     markdown_path: str = ""
     distill: str = ""
     distill_status: str = "none"
+    level: str = ""  # 最近一次触发层级：save / parse / distill；收藏触发也可能带
     stats: dict = field(default_factory=dict)
     notes: str = ""
     updated_at: int = 0
@@ -140,8 +143,8 @@ class AssetRepository:
 
     # ---- 写 ----
 
-    def upsert_from_video(self, video: VideoRef, source: str) -> tuple[Asset, bool]:
-        """按 video_id 插入或刷新元信息；返回 (资产, 是否新建)。"""
+    def upsert_from_video(self, video: VideoRef, source: str, level: str = "") -> tuple[Asset, bool]:
+        """按 video_id 插入或刷新元信息；返回 (资产, 是否新建)。level 为空时不覆盖已有层级。"""
         ts = self.clock()
         with self.db.transaction() as conn:
             row = conn.execute("SELECT id FROM assets WHERE video_id = ?", (video.video_id,)).fetchone()
@@ -149,8 +152,8 @@ class AssetRepository:
                 cur = conn.execute(
                     """INSERT INTO assets (video_id, source, title, description, caption, author_name,
                            author_unique_id, cover_url, share_url, published_at, captured_at,
-                           stats_json, updated_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                           stats_json, level, updated_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
                         video.video_id,
                         source,
@@ -164,6 +167,7 @@ class AssetRepository:
                         video.published_at,
                         ts,
                         json.dumps(video.stats, ensure_ascii=False),
+                        level,
                         ts,
                     ),
                 )
@@ -182,6 +186,10 @@ class AssetRepository:
                        share_url = COALESCE(NULLIF(?, ''), share_url),
                        published_at = COALESCE(?, published_at),
                        stats_json = CASE WHEN ? != '{}' THEN ? ELSE stats_json END,
+                       level = CASE
+                           WHEN ? >= CASE level WHEN 'save' THEN 0 WHEN 'parse' THEN 1
+                                              WHEN 'distill' THEN 2 ELSE -1 END THEN ?
+                           ELSE level END,
                        updated_at = ?
                    WHERE id = ?""",
                 (
@@ -195,6 +203,8 @@ class AssetRepository:
                     video.published_at,
                     json.dumps(video.stats, ensure_ascii=False),
                     json.dumps(video.stats, ensure_ascii=False),
+                    LEVEL_RANK.get(level, 0) if level else -1,
+                    level,
                     ts,
                     asset_id,
                 ),
@@ -274,6 +284,7 @@ class AssetRepository:
         status: str = "",
         tag: str = "",
         source: str = "",
+        level: str = "",
         page: int = 1,
         page_size: int = 50,
     ) -> tuple[list[Asset], int]:
@@ -293,6 +304,9 @@ class AssetRepository:
         if source:
             where.append("assets.source = ?")
             params.append(source)
+        if level:
+            where.append("assets.level = ?")
+            params.append(level)
         if tag:
             joins = """ JOIN asset_tags ON asset_tags.asset_id = assets.id
                        JOIN tags ON tags.id = asset_tags.tag_id"""

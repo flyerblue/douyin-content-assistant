@@ -13,11 +13,6 @@ from contextlib import contextmanager
 from pathlib import Path
 
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS settings (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    json TEXT NOT NULL
-);
-
 CREATE TABLE IF NOT EXISTS assets (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     video_id TEXT NOT NULL UNIQUE,
@@ -37,6 +32,7 @@ CREATE TABLE IF NOT EXISTS assets (
     markdown_path TEXT NOT NULL DEFAULT '',
     distill TEXT NOT NULL DEFAULT '',
     distill_status TEXT NOT NULL DEFAULT 'none',
+    level TEXT NOT NULL DEFAULT '',
     stats_json TEXT NOT NULL DEFAULT '{}',
     notes TEXT NOT NULL DEFAULT '',
     updated_at INTEGER NOT NULL
@@ -62,6 +58,7 @@ CREATE TABLE IF NOT EXISTS trigger_events (
     comment_cid TEXT NOT NULL DEFAULT '',
     comment_text TEXT NOT NULL DEFAULT '',
     prompt TEXT NOT NULL DEFAULT '',
+    level TEXT NOT NULL DEFAULT 'parse',
     occurred_at INTEGER NOT NULL,
     processed_at INTEGER,
     job_id INTEGER,
@@ -110,7 +107,6 @@ class Database:
     def connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path, timeout=10, isolation_level=None)
         conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA foreign_keys=ON")
         conn.execute("PRAGMA busy_timeout=10000")
         return conn
@@ -118,11 +114,33 @@ class Database:
     def migrate(self) -> None:
         conn = self.connect()
         try:
+            # WAL 是持久化设置，只在迁移时设一次；每次建连都设会多做一次锁检查
+            conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(SCHEMA)
+            conn.execute("DROP TABLE IF EXISTS settings")  # 早期遗留，设置一直走 settings.json
             # 旧库补列：CREATE IF NOT EXISTS 不会给已存在的表加新列
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(jobs)").fetchall()}
             if "params_json" not in columns:
                 conn.execute("ALTER TABLE jobs ADD COLUMN params_json TEXT NOT NULL DEFAULT '{}'")
+            # v0.2：触发层级。旧事件按 parse 处理，旧资产没有层级
+            event_cols = conn.execute("PRAGMA table_info(trigger_events)").fetchall()
+            event_columns = {row["name"] for row in event_cols}
+            if "level" not in event_columns:
+                conn.execute("ALTER TABLE trigger_events ADD COLUMN level TEXT NOT NULL DEFAULT 'parse'")
+            asset_columns = {row["name"] for row in conn.execute("PRAGMA table_info(assets)").fetchall()}
+            if "level" not in asset_columns:
+                conn.execute("ALTER TABLE assets ADD COLUMN level TEXT NOT NULL DEFAULT ''")
+            # 早期版本的 FTS 是 external-content 表（content='assets'），仓库现在手动维护它，必须重建
+            fts = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'assets_fts'").fetchone()
+            if fts and "content=" in (fts["sql"] or ""):
+                conn.execute("DROP TABLE assets_fts")
+                conn.executescript(
+                    "CREATE VIRTUAL TABLE assets_fts USING fts5("
+                    "title, description, transcript, author_name, notes)"
+                )
+                conn.execute("PRAGMA user_version = 2")
+            if conn.execute("PRAGMA user_version").fetchone()[0] < 2:
+                conn.execute("PRAGMA user_version = 2")
             # 早期版本用外部内容表 + 触发器维护 FTS；现改为仓库手动维护，旧触发器必须删掉
             for name in ("assets_fts_ai", "assets_fts_ad", "assets_fts_au"):
                 conn.execute(f"DROP TRIGGER IF EXISTS {name}")

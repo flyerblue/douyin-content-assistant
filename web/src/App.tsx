@@ -1,16 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { SystemStatus } from './api/types'
 import { api } from './api/client'
 import { buildHash, navigate, useRoute, type RoutePath } from './lib/router'
 import { AssetsPage } from './pages/AssetsPage'
-import { JobsPage } from './pages/JobsPage'
-import { TriggersPage } from './pages/TriggersPage'
+import { SyncPage } from './pages/SyncPage'
 import { SettingsPage } from './pages/SettingsPage'
 
 const NAV: { path: RoutePath; label: string }[] = [
   { path: '/assets', label: '资产库' },
-  { path: '/jobs', label: '任务' },
-  { path: '/triggers', label: '触发' },
+  { path: '/sync', label: '同步与任务' },
   { path: '/settings', label: '设置' },
 ]
 
@@ -19,20 +17,26 @@ export function App() {
   const [status, setStatus] = useState<SystemStatus | null>(null)
   const [reachable, setReachable] = useState(true)
 
-  useEffect(() => {
-    let cancelled = false
-    const load = () =>
-      api
-        .status()
-        .then((s) => !cancelled && (setStatus(s), setReachable(true)))
-        .catch(() => !cancelled && setReachable(false))
-    load()
-    const timer = window.setInterval(load, 15000)
-    return () => {
-      cancelled = true
-      window.clearInterval(timer)
-    }
+  const loadStatus = useCallback(() => {
+    api
+      .status()
+      .then((s) => {
+        setStatus(s)
+        setReachable(true)
+      })
+      .catch(() => setReachable(false))
   }, [])
+
+  useEffect(() => {
+    loadStatus()
+    const timer = window.setInterval(loadStatus, 15000)
+    const onChanged = () => loadStatus()
+    window.addEventListener('dca:assets-changed', onChanged)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('dca:assets-changed', onChanged)
+    }
+  }, [loadStatus])
 
   const openAsset = (assetId: number) => navigate('/assets', { selected: String(assetId) })
 
@@ -51,7 +55,11 @@ export function App() {
                 aria-current={route.path === item.path ? 'page' : undefined}
               >
                 {item.label}
-                {item.path === '/assets' && status && <span className="nav__count">{status.counts.inbox}</span>}
+                {item.path === '/assets' && status && status.counts.inbox > 0 && (
+                  <span className="nav__count" aria-label={`${status.counts.inbox} 条待处理`}>
+                    {status.counts.inbox}
+                  </span>
+                )}
               </a>
             </li>
           ))}
@@ -59,9 +67,12 @@ export function App() {
         <div className="sidebar__foot muted">
           {status ? (
             <>
-              <span className={`dot ${status.scheduler.alive ? 'dot--ok' : 'dot--err'}`} aria-hidden="true" />
-              调度{status.scheduler.alive ? '运行中' : '未启动'} · {status.counts.total} 条资产
-              {!status.cli.available && <span className="err"> · CLI 未找到</span>}
+              <div>
+                <span className={`dot ${status.scheduler.alive ? 'dot--ok' : 'dot--err'}`} aria-hidden="true" />
+                自动检查{status.scheduler.alive ? '运行中' : '未启动'}
+              </div>
+              <div>{status.counts.total} 条资产</div>
+              {!status.cli.available && <div className="err">未找到抖音 CLI</div>}
             </>
           ) : reachable ? (
             '连接中…'
@@ -72,8 +83,7 @@ export function App() {
       </nav>
       <main className="main">
         {route.path === '/assets' && <AssetsPage params={route.params} />}
-        {route.path === '/jobs' && <JobsPage onSelectAsset={openAsset} />}
-        {route.path === '/triggers' && <TriggersPage onSelectAsset={openAsset} />}
+        {route.path === '/sync' && <SyncPage onSelectAsset={openAsset} initialJob={route.params.get('job')} />}
         {route.path === '/settings' && <SettingsPage />}
       </main>
     </div>

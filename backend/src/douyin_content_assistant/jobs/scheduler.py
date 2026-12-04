@@ -95,6 +95,8 @@ class Scheduler(threading.Thread):
             run_id = int(cur.lastrowid)
         status, found, created, message = "ok", 0, 0, ""
         try:
+            # 上次轮询若在"登记事件"与"入队"之间中断，这些事件会占着唯一键再也不会被采集到；先补入队
+            self.enqueue_pending(started)
             collected = self.detector.collect(settings.triggers)
             events = self.detector.register(collected.candidates)
             found = len(collected.candidates)
@@ -111,7 +113,7 @@ class Scheduler(threading.Thread):
                 status = "failed"
             elif collected.errors:
                 status = "partial"
-            message = f"候选 {found} 条，新增 {created} 条"
+            message = f"扫描到 {found} 条，新入库 {created} 条"
             if collected.errors:
                 message += "；失败：" + "；".join(f"{k}: {v}" for k, v in collected.errors.items())
         except Exception as exc:
@@ -126,12 +128,39 @@ class Scheduler(threading.Thread):
         return {"id": run_id, "started_at": started, "finished_at": finished, "status": status,
                 "found": found, "created": created, "message": message}
 
+    def enqueue_pending(self, ts: int) -> int:
+        """把 processed_at 为空的事件补入队（进程重启 / 上次轮询中途失败的遗留）。"""
+        conn = self.db.read()
+        try:
+            rows = conn.execute(
+                """SELECT id, source, video_id, comment_cid, comment_text, prompt, level, occurred_at
+                   FROM trigger_events WHERE processed_at IS NULL ORDER BY id"""
+            ).fetchall()
+        finally:
+            conn.close()
+        count = 0
+        for row in rows:
+            event = TriggerEvent(**dict(row))
+            asset = self.assets.get_by_video_id(event.video_id)
+            video = VideoRef(video_id=event.video_id, title=asset.title if asset else "")
+            self.enqueue(event, video, ts)
+            count += 1
+        return count
+
     def enqueue(self, event: TriggerEvent, video: VideoRef, ts: int) -> int:
         """预建资产（占位，管线会补全）并排入任务，同时把事件标记为已处理。"""
         if not video.title:
             video = VideoRef(video_id=video.video_id, title=f"评论触发 · {video.video_id}")
-        asset, _ = self.assets.upsert_from_video(video, event.source)
-        params_json = json.dumps({"event_id": event.id, "prompt": event.prompt}, ensure_ascii=False)
+        asset, created = self.assets.upsert_from_video(video, event.source, level=event.level)
+        params_json = json.dumps(
+            {
+                "event_id": event.id,
+                "prompt": event.prompt,
+                "level": event.level,
+                "new_asset": created,  # 管线里再 upsert 时 created 必为 False，通知只能靠这里
+            },
+            ensure_ascii=False,
+        )
         with self.db.transaction() as conn:
             cur = conn.execute(
                 """INSERT INTO jobs (kind, asset_id, status, created_at, params_json)
