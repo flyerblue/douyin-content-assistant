@@ -1,0 +1,73 @@
+{
+  "ok": true,
+  "data": {
+    "err_no": 0,
+    "err_msg": "success",
+    "log_id": "LOG_EXAMPLE",
+    "data": {
+      "cursor": 1796318996,
+      "has_more": 1,
+      "reply_style": 0,
+      "total": 3,
+      "comments": [
+        {
+          "create_time": 1796370348,
+          "digg_count": 1,
+          "reply_comment_total": 0,
+          "cid": "7715351894163555087",
+          "text": "解析 这个讲得很清楚",
+          "aweme_id": "7715084296143694691",
+          "user": {
+            "nickname": "我",
+            "unique_id": "me",
+            "open_uid": "_ME",
+            "sec_uid": "_ME_SEC"
+          },
+          "reply_id": "7715310325575271217",
+          "reply_comment": [],
+          "reply_to_reply_id": "7715310325575271217",
+          "text_extra": []
+        },
+        {
+          "create_time": 1796343717,
+          "digg_count": 0,
+          "reply_comment_total": 0,
+          "cid": "7715237506698953512",
+          "text": "jx 帮我总结三个要点",
+          "aweme_id": "7715106161137108986",
+          "user": {
+            "nickname": "我",
+            "unique_id": "me",
+            "open_uid": "_ME",
+            "sec_uid": "_ME_SEC"
+          },
+          "reply_id": "0",
+          "reply_comment": [],
+          "reply_to_reply_id": "0",
+          "text_extra": []
+        },
+        {
+          "create_time": 1796318996,
+          "digg_count": 2,
+          "reply_comment_total": 0,
+          "cid": "7715131315704283904",
+          "text": "普通评论不触发",
+          "aweme_id": "7713413758911518065",
+          "user": {
+            "nickname": "我",
+            "unique_id": "me",
+            "open_uid": "_ME",
+            "sec_uid": "_ME_SEC"
+          },
+          "reply_id": "7715085748747993897",
+          "reply_comment": [],
+          "reply_to_reply_id": "7715085748747993897",
+          "text_extra": []
+        }
+      ]
+    }
+  },
+  "meta": {
+    "schema_version": "1"
+  }
+}

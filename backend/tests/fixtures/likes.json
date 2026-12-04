@@ -1,0 +1,142 @@
+{
+  "ok": true,
+  "data": {
+    "err_no": 0,
+    "err_msg": "success",
+    "log_id": "LOG_EXAMPLE",
+    "data": {
+      "Cursor": 1796261860000,
+      "HasMore": true,
+      "ItemIds": [
+        7714885639845465387,
+        7714322918469078314
+      ],
+      "AwemeList": [
+        {
+          "ItemInfo": {
+            "BaseInfo": {
+              "Id": 7714885639845465387,
+              "CreateTime": 1796261798,
+              "GroupId": 7714885639845465387,
+              "OpenUserId": "_OPEN_USER_10",
+              "Desc": "后端面试：大厂为什么严禁 JOIN 联表？ #示例 #话题",
+              "Caption": "#示例 #话题",
+              "ItemTitle": "后端面试：大厂为什么严禁 JOIN 联表？"
+            },
+            "MarkerInfo": {
+              "IsCollected": true
+            },
+            "StatusInfo": {
+              "IsUserDigged": true
+            },
+            "ShareInfo": {
+              "Url": "https://www.iesdouyin.com/share/video/7714885639845465387/"
+            },
+            "VideoInfo": {
+              "Cover": {
+                "Width": 540,
+                "Height": 721,
+                "Uri": "tos-cn-i-dy/example",
+                "UrlList": [
+                  "https://example.com/cover.jpg"
+                ]
+              }
+            },
+            "StatisticsInfo": {
+              "CommentCountI64": 804,
+              "DiggCountI64": 66416,
+              "ShareCountI64": 12100,
+              "CollectCount": 14699
+            }
+          },
+          "RelatedUserInfo": {
+            "7714886171985316627.2749237404641959": {
+              "BaseInfo": {
+                "OpenId": "_OPEN_ID_10",
+                "ShortId": 10000010,
+                "Nickname": "示例作者10",
+                "Signature": "示例简介",
+                "UniqueId": "demo10"
+              }
+            },
+            "7714885639845465387.2749237404641959": {
+              "BaseInfo": {
+                "OpenId": "_OPEN_ID_10",
+                "ShortId": 10000010,
+                "Nickname": "示例作者10",
+                "Signature": "示例简介",
+                "UniqueId": "demo10"
+              }
+            }
+          }
+        },
+        {
+          "ItemInfo": {
+            "BaseInfo": {
+              "Id": 7714322918469078314,
+              "CreateTime": 1796130815,
+              "GroupId": 7714322918469078314,
+              "OpenUserId": "_OPEN_USER_11",
+              "Desc": "世界想象史：赛博朋克 #示例 #话题",
+              "Caption": "#示例 #话题",
+              "ItemTitle": "世界想象史：赛博朋克"
+            },
+            "MarkerInfo": {
+              "IsCollected": true
+            },
+            "StatusInfo": {
+              "IsUserDigged": false
+            },
+            "ShareInfo": {
+              "Url": "https://www.iesdouyin.com/share/video/7714322918469078314/"
+            },
+            "VideoInfo": {
+              "Cover": {
+                "Width": 540,
+                "Height": 960,
+                "Uri": "tos-cn-i-dy/example",
+                "UrlList": [
+                  "https://example.com/cover.jpg"
+                ]
+              }
+            },
+            "StatisticsInfo": {
+              "CommentCountI64": 1954,
+              "DiggCountI64": 38681,
+              "ShareCountI64": 15508,
+              "CollectCount": 9678
+            }
+          },
+          "RelatedUserInfo": {
+            "7714323380593363763.460013340737384": {
+              "BaseInfo": {
+                "OpenId": "_OPEN_ID_11",
+                "ShortId": 10000011,
+                "Nickname": "示例作者11",
+                "Signature": "示例简介",
+                "UniqueId": "demo11"
+              }
+            },
+            "7714322918469078314.460013340737384": {
+              "BaseInfo": {
+                "OpenId": "_OPEN_ID_11",
+                "ShortId": 10000011,
+                "Nickname": "示例作者11",
+                "Signature": "示例简介",
+                "UniqueId": "demo11"
+              }
+            }
+          }
+        }
+      ],
+      "ItemTimeMap": {
+        "7714885639845465387": 1796373970000,
+        "7714322918469078314": 1796261860000
+      },
+      "FilterReason": {}
+    }
+  },
+  "meta": {
+    "schema_version": "1"
+  }
+}

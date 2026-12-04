@@ -1,0 +1,74 @@
+{
+  "ok": true,
+  "data": {
+    "err_no": 0,
+    "err_msg": "success",
+    "log_id": "LOG_EXAMPLE",
+    "data": {
+      "VideoInfo": {
+        "7714745161825226019": {
+          "ItemInfo": {
+            "BaseInfo": {
+              "Id": 7714745161825226019,
+              "CreateTime": 1796263200,
+              "GroupId": 7714745161825226019,
+              "OpenUserId": "_OPEN_USER_0",
+              "Desc": "不买房结不了婚——我该怎么办？ #示例 #话题",
+              "Caption": "#示例 #话题",
+              "ItemTitle": "不买房结不了婚——我该怎么办？"
+            },
+            "MarkerInfo": {
+              "IsCollected": true
+            },
+            "StatusInfo": {
+              "IsUserDigged": true
+            },
+            "ShareInfo": {
+              "Url": "https://www.iesdouyin.com/share/video/7714745161825226019/"
+            },
+            "VideoInfo": {
+              "Cover": {
+                "Width": 540,
+                "Height": 720,
+                "Uri": "tos-cn-i-dy/example",
+                "UrlList": [
+                  "https://example.com/cover.jpg"
+                ]
+              }
+            },
+            "StatisticsInfo": {
+              "CommentCountI64": 82,
+              "DiggCountI64": 411,
+              "ShareCountI64": 58,
+              "CollectCount": 83
+            }
+          },
+          "RelatedUserInfo": {
+            "7714745744896363315.132402166380717": {
+              "BaseInfo": {
+                "OpenId": "_OPEN_ID_0",
+                "ShortId": 10000000,
+                "Nickname": "示例作者0",
+                "Signature": "示例简介",
+                "UniqueId": "demo0"
+              }
+            },
+            "7714745161825226019.132402166380717": {
+              "BaseInfo": {
+                "OpenId": "_OPEN_ID_0",
+                "ShortId": 10000000,
+                "Nickname": "示例作者0",
+                "Signature": "示例简介",
+                "UniqueId": "demo0"
+              }
+            }
+          }
+        }
+      },
+      "NotExistVideos": []
+    }
+  },
+  "meta": {
+    "schema_version": "1"
+  }
+}

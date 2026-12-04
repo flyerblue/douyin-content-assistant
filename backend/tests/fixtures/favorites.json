@@ -1,0 +1,197 @@
+{
+  "ok": true,
+  "data": {
+    "err_no": 0,
+    "err_msg": "success",
+    "log_id": "LOG_EXAMPLE",
+    "data": {
+      "Cursor": 1795318057737961,
+      "HasMore": true,
+      "ItemIds": [
+        7714745161825226019,
+        7708705402619284755,
+        7711687313830595849
+      ],
+      "Items": [
+        {
+          "ItemInfo": {
+            "BaseInfo": {
+              "Id": 7714745161825226019,
+              "CreateTime": 1796263200,
+              "GroupId": 7714745161825226019,
+              "OpenUserId": "_OPEN_USER_0",
+              "Desc": "不买房结不了婚——我该怎么办？ #示例 #话题",
+              "Caption": "#示例 #话题",
+              "ItemTitle": "不买房结不了婚——我该怎么办？"
+            },
+            "MarkerInfo": {
+              "IsCollected": true
+            },
+            "StatusInfo": {
+              "IsUserDigged": true
+            },
+            "ShareInfo": {
+              "Url": "https://www.iesdouyin.com/share/video/7714745161825226019/"
+            },
+            "VideoInfo": {
+              "Cover": {
+                "Width": 540,
+                "Height": 720,
+                "Uri": "tos-cn-i-dy/example",
+                "UrlList": [
+                  "https://example.com/cover.jpg"
+                ]
+              }
+            },
+            "StatisticsInfo": {
+              "CommentCountI64": 82,
+              "DiggCountI64": 411,
+              "ShareCountI64": 58,
+              "CollectCount": 83
+            }
+          },
+          "RelatedUserInfo": {
+            "7714745744896363315.132402166380717": {
+              "BaseInfo": {
+                "OpenId": "_OPEN_ID_0",
+                "ShortId": 10000000,
+                "Nickname": "示例作者0",
+                "Signature": "示例简介",
+                "UniqueId": "demo0"
+              }
+            },
+            "7714745161825226019.132402166380717": {
+              "BaseInfo": {
+                "OpenId": "_OPEN_ID_0",
+                "ShortId": 10000000,
+                "Nickname": "示例作者0",
+                "Signature": "示例简介",
+                "UniqueId": "demo0"
+              }
+            }
+          }
+        },
+        {
+          "ItemInfo": {
+            "BaseInfo": {
+              "Id": 7708705402619284755,
+              "CreateTime": 1794822847,
+              "GroupId": 7708705402619284755,
+              "OpenUserId": "_OPEN_USER_1",
+              "Desc": "后端面试：大厂为什么严禁 JOIN 联表？ #示例 #话题",
+              "Caption": "#示例 #话题",
+              "ItemTitle": "后端面试：大厂为什么严禁 JOIN 联表？"
+            },
+            "MarkerInfo": {
+              "IsCollected": true
+            },
+            "StatusInfo": {
+              "IsUserDigged": false
+            },
+            "ShareInfo": {
+              "Url": "https://www.iesdouyin.com/share/video/7708705402619284755/"
+            },
+            "VideoInfo": {
+              "Cover": {
+                "Width": 540,
+                "Height": 720,
+                "Uri": "tos-cn-i-dy/example",
+                "UrlList": [
+                  "https://example.com/cover.jpg"
+                ]
+              }
+            },
+            "StatisticsInfo": {
+              "CommentCountI64": 459,
+              "DiggCountI64": 3339,
+              "ShareCountI64": 587,
+              "CollectCount": 2796
+            }
+          },
+          "RelatedUserInfo": {
+            "7708705402619284755.687673818485145": {
+              "BaseInfo": {
+                "OpenId": "_OPEN_ID_1",
+                "ShortId": 10000001,
+                "Nickname": "示例作者1",
+                "Signature": "示例简介",
+                "UniqueId": "demo1"
+              }
+            },
+            "7708705533666151211.687673818485145": {
+              "BaseInfo": {
+                "OpenId": "_OPEN_ID_1",
+                "ShortId": 10000001,
+                "Nickname": "示例作者1",
+                "Signature": "示例简介",
+                "UniqueId": "demo1"
+              }
+            }
+          }
+        },
+        {
+          "ItemInfo": {
+            "BaseInfo": {
+              "Id": 7711687313830595849,
+              "CreateTime": 1795517134,
+              "GroupId": 7711687313830595849,
+              "OpenUserId": "_OPEN_USER_2",
+              "Desc": "世界想象史：赛博朋克 #示例 #话题",
+              "Caption": "#示例 #话题",
+              "ItemTitle": "世界想象史：赛博朋克"
+            },
+            "MarkerInfo": {
+              "IsCollected": true
+            },
+            "StatusInfo": {
+              "IsUserDigged": true
+            },
+            "ShareInfo": {
+              "Url": "https://www.iesdouyin.com/share/video/7711687313830595849/"
+            },
+            "VideoInfo": {
+              "Cover": {
+                "Width": 540,
+                "Height": 721,
+                "Uri": "tos-cn-i-dy/example",
+                "UrlList": [
+                  "https://example.com/cover.jpg"
+                ]
+              }
+            },
+            "StatisticsInfo": {
+              "CommentCountI64": 506,
+              "DiggCountI64": 19010,
+              "ShareCountI64": 2441,
+              "CollectCount": 4791
+            }
+          },
+          "RelatedUserInfo": {
+            "7711687313830595849.2749237404641959": {
+              "BaseInfo": {
+                "OpenId": "_OPEN_ID_2",
+                "ShortId": 10000002,
+                "Nickname": "示例作者2",
+                "Signature": "示例简介",
+                "UniqueId": "demo2"
+              }
+            },
+            "7711687460006480676.2749237404641959": {
+              "BaseInfo": {
+                "OpenId": "_OPEN_ID_2",
+                "ShortId": 10000002,
+                "Nickname": "示例作者2",
+                "Signature": "示例简介",
+                "UniqueId": "demo2"
+              }
+            }
+          }
+        }
+      ],
+      "FilterReason": {}
+    }
+  },
+  "meta": {
+    "schema_version": "1"
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "name": "douyin-content-assistant",
+  "version": "0.1.0",
+  "private": true,
+  "description": "抖音内容助手：收藏 / 点赞 / 评论触发，自动取转写、结构化为 Markdown 并管理文本资产",
+  "license": "MIT",
+  "packageManager": "pnpm@10.33.2",
+  "scripts": {
+    "setup": "uv sync --directory backend && pnpm --dir web install && pnpm --dir web build",
+    "build": "pnpm --dir web build",
+    "dev": "concurrently -n API,WEB -c blue,magenta \"pnpm dev:api\" \"pnpm --dir web dev\"",
+    "dev:api": "uv run --directory backend uvicorn douyin_content_assistant.main:app_factory --factory --host 127.0.0.1 --port 18090 --reload",
+    "start": "uv run --directory backend python -m douyin_content_assistant",
+    "test": "pnpm test:backend && pnpm test:web",
+    "test:backend": "uv run --directory backend pytest",
+    "test:web": "pnpm --dir web test",
+    "lint": "uv run --directory backend ruff check . && pnpm --dir web lint && pnpm --dir web exec tsc -p tsconfig.app.json --noEmit",
+    "e2e": "pnpm --dir web e2e"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
+}
