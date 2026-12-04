@@ -142,6 +142,25 @@ def _wait_until_ready(url: str, timeout: float = 15.0) -> bool:
     return False
 
 
+def _pywebview_available() -> bool:
+    try:
+        import webview  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def _open_window(url: str) -> bool:
+    """用 pywebview 开一个原生窗口并阻塞到关闭；没装 pywebview 返回 False。"""
+    try:
+        import webview
+    except ImportError:
+        return False
+    webview.create_window("抖音内容助手", url, width=1280, height=840, min_size=(900, 600))
+    webview.start()
+    return True
+
+
 def _open_browser_when_ready(url: str) -> None:
     if _wait_until_ready(url):
         webbrowser.open(url)
@@ -153,8 +172,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--host", default=None, help="覆盖设置里的监听地址")
     parser.add_argument("--port", type=int, default=None, help="覆盖设置里的监听端口")
     parser.add_argument("--web-dist", type=Path, default=None, help="前端构建产物目录")
-    parser.add_argument("--no-browser", action="store_true", help="启动后不自动打开浏览器")
-    parser.add_argument("--window", action="store_true", help="用原生窗口打开（需要 --extra desktop）")
+    parser.add_argument("--no-browser", action="store_true", help="启动后不自动打开任何界面")
+    parser.add_argument(
+        "--window", action="store_true", help="强制原生窗口（需要 pywebview；默认装了就用窗口）"
+    )
+    parser.add_argument("--browser", action="store_true", help="强制用浏览器，即使装了 pywebview")
     parser.add_argument("--log-level", default="info")
     args = parser.parse_args(argv)
 
@@ -162,22 +184,34 @@ def main(argv: list[str] | None = None) -> int:
     settings = settings_store.get()
     host = args.host or settings.host
     port = args.port or settings.port
-    app = create_app(args.data_dir, settings_store, web_dist=args.web_dist)
     url = f"http://{host}:{port}"
+    use_window = args.window or (not args.browser and _pywebview_available())
 
-    if args.window:
-        try:
-            import webview
-        except ImportError:
-            print("未安装 pywebview：uv sync --extra desktop 后再用 --window，本次改为浏览器打开。")
+    # 单实例：已有服务在跑就只把界面叫出来，不抢端口、不开第二套后台线程
+    if _wait_until_ready(url, timeout=1.5):
+        if not args.no_browser:
+            if not (use_window and _open_window(url)):
+                webbrowser.open(url)
+        return 0
+
+    app = create_app(args.data_dir, settings_store, web_dist=args.web_dist)
+
+    if use_window:
+        if not _pywebview_available():
+            print(
+                "未安装 pywebview：uv sync --directory backend --extra desktop 后再用 --window，"
+                "本次改为浏览器。"
+            )
         else:
             import uvicorn
 
             server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, log_level=args.log_level))
             threading.Thread(target=server.run, daemon=True).start()
-            _wait_until_ready(url)
-            webview.create_window("抖音内容助手", url)
-            webview.start()
+            if not _wait_until_ready(url, timeout=20):
+                print("本地服务启动失败，请查看上方日志。")
+                return 1
+            _open_window(url)
+            server.should_exit = True  # 窗口关了就让服务收尾，进程随之退出
             return 0
 
     if not args.no_browser:

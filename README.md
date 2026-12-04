@@ -43,7 +43,7 @@ flowchart LR
 - **文本资产管理**（核心）：列表、全文搜索（SQLite FTS5，中文按字索引）、按状态 / 类型 / 来源 / 标签筛选、详情阅读、一键复制转写或 Markdown、标签、笔记、稍后读状态、JSON / Markdown 导出。
 - **可参数复用的 skill 步骤**：仓颉（蒸馏方法论）/ 女娲（提炼思维框架）/ 自定义提示词；读取本机 SKILL.md + 参数组 prompt，交给 claude / codex（命令可配，prompt 走 stdin，`{output}` 占位符可指定最终回复落到的文件）。
 - **企业微信通知**：群机器人 webhook，设置页可发测试消息；未配置时完全静默。
-- **桌面形态**：`python -m douyin_content_assistant` 启动本地服务并打开浏览器；装 `pywebview` 后可 `--window` 原生窗口。
+- **桌面应用**：Windows 双击桌面快捷方式即以原生窗口打开，无终端、关窗即退、重复双击只聚焦；没装 pywebview 时自动退回浏览器。
 
 ## 快速开始
 
@@ -83,8 +83,24 @@ uv run --directory backend python -m douyin_content_assistant
 |---|---|
 | `--data-dir <路径>` | 数据目录（默认 `%LOCALAPPDATA%\douyin-content-assistant` / `~/.local/share/douyin-content-assistant`） |
 | `--port <端口>` | 覆盖监听端口（默认 18790） |
-| `--no-browser` | 不自动打开浏览器 |
-| `--window` | 用 pywebview 原生窗口（需 `uv sync --extra desktop`） |
+| `--no-browser` | 不自动打开任何界面（只起服务） |
+| `--window` | 强制原生窗口（需 `uv sync --directory backend --extra desktop`；装了默认就是窗口） |
+| `--browser` | 强制用浏览器，即使装了 pywebview |
+
+### 桌面应用（原生窗口，Windows）
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\setup-desktop.ps1
+```
+
+这一步会装上 pywebview（走系统自带 WebView2），并在桌面创建「抖音内容助手」快捷方式。之后：
+
+- 双击快捷方式（或仓库里的 `scripts\start-desktop.vbs`）→ 原生窗口打开，没有终端；
+- 关闭窗口 = 退出应用（服务、调度、任务线程一并收尾）；
+- 已经在运行时再双击，只会把窗口叫回来，不会起第二个实例；
+- `pnpm start` 也会自动检测：装了 pywebview 就开窗口，`pnpm start:browser` 强制浏览器。
+
+想做成单个绿色 exe（PyInstaller）可以后续加，当前用 uv 环境更稳、不会被杀软误报。
 
 ## 数据与隐私
 
