@@ -102,16 +102,17 @@ class DouyinCli:
         except subprocess.TimeoutExpired as exc:
             raise DouyinCliError("TIMEOUT", f"douyin-open-cli {args[0]} 超时（{self.timeout:.0f}s）") from exc
         stdout = (completed.stdout or "").strip()
+        stderr = (completed.stderr or "").strip()
         if completed.returncode != 0:
-            # stderr 可能是一大段带请求头的 JSON，只留末尾并压掉换行
-            tail = " ".join((completed.stderr or stdout)[-300:].split())
+            # 退出码非 0 时 CLI 多半把错误 JSON 打在 stdout；解析出来比截一段十六进制尾巴可读得多
+            failure = _error_from_stdout(stdout) or _error_from_stdout(stderr)
+            if failure:
+                raise DouyinCliError("API", failure["message"], failure["log_id"], failure["raw"])
+            tail = " ".join((stderr or stdout)[-300:].split())
             raise DouyinCliError(
                 "PROCESS", f"douyin-open-cli {args[0]} 退出码 {completed.returncode}：{tail}"
             )
-        try:
-            payload = json.loads(stdout)
-        except json.JSONDecodeError as exc:
-            raise DouyinCliError("PROCESS", f"douyin-open-cli 输出不是 JSON：{stdout[:200]}") from exc
+        payload = _parse_cli_json(stdout)
         if not isinstance(payload, dict):
             raise DouyinCliError("PAYLOAD", "CLI 返回不是对象")
         if not payload.get("ok", False):
@@ -188,6 +189,46 @@ class DouyinCli:
             "expires_at": str(data.get("expires_at") or ""),
             "needs_login": needs_login,
         }
+
+
+def _parse_cli_json(text: str) -> object:
+    """CLI 的 stdout 前面可能夹着非 JSON 的提示行（例如旧版的"请手动升级"），从第一个 { 开始解析。"""
+    index = text.find("{")
+    if index < 0:
+        raise DouyinCliError("PROCESS", f"douyin-open-cli 输出不是 JSON：{text[:200]}")
+    try:
+        return json.loads(text[index:])
+    except json.JSONDecodeError as exc:
+        raise DouyinCliError("PROCESS", f"douyin-open-cli 输出不是 JSON：{text[:200]}") from exc
+
+
+def _error_from_stdout(text: str) -> dict | None:
+    """从 CLI 错误输出里取 (message, log_id)；解析不了返回 None。"""
+    index = text.find("{")
+    if index < 0:
+        return None
+    try:
+        payload = json.loads(text[index:])
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    error = payload.get("error")
+    error = error if isinstance(error, dict) else {}
+    message = str(error.get("message") or (payload.get("data") or {}).get("err_msg") or "")
+    if not message:
+        return None
+    return {
+        "message": message,
+        "log_id": str(error.get("log_id") or (payload.get("data") or {}).get("log_id") or ""),
+        "raw": payload,
+    }
+
+
+def is_platform_restriction(message: str) -> bool:
+    """平台侧的限制：只能查自己的视频 / 接口已下线 / 作品不可用。不是我们的 bug，也不是登录问题。"""
+    markers = ("只能查自己的视频", "已下线", "not available", "no permission")
+    return any(marker in (message or "") for marker in markers)
 
 
 def _nested_log_id(payload: dict) -> str:

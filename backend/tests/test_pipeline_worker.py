@@ -262,7 +262,7 @@ def test_unavailable_video_degrades_instead_of_failing(db, data_dir):
     assert job["status"] == "done", job
     asset = h.assets.get_by_video_id("7714745161825226019")
     assert asset.content_kind == "unknown" and asset.transcript == ""
-    assert any("转写不可用" in e["message"] for e in job["log"])
+    assert any("平台限制，按无文本处理" in e["message"] and "item_id not available" in e["message"] for e in job["log"])
 
 
 def test_pending_events_are_enqueued_on_next_poll(db, data_dir):

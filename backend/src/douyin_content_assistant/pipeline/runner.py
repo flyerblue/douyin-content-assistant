@@ -16,7 +16,7 @@ from douyin_content_assistant.assets.repository import AssetRepository
 from douyin_content_assistant.classifier import ContentKind, analyze_transcript, classify
 from douyin_content_assistant.core.config import LEVEL_LABELS, Settings, SettingsStore
 from douyin_content_assistant.core.db import Database
-from douyin_content_assistant.douyin.client import DouyinCli, DouyinCliError
+from douyin_content_assistant.douyin.client import DouyinCli, DouyinCliError, is_platform_restriction
 from douyin_content_assistant.douyin.parsers import DouyinPayloadError, VideoRef
 from douyin_content_assistant.notify.wecom import Notifier
 from douyin_content_assistant.pipeline.renderer import render_markdown
@@ -197,7 +197,8 @@ class PipelineRunner:
         except DouyinCliError as exc:
             if _is_systemic(exc):
                 raise JobFailed(f"取转写失败：{exc}") from exc
-            self.log(job_id, f"转写不可用，按无文本处理：{exc}")
+            reason = "平台限制" if is_platform_restriction(str(exc)) else "转写不可用"
+            self.log(job_id, f"{reason}，按无文本处理：{exc}")
             return ""
 
     def _write_markdown(self, asset) -> Path:

@@ -96,3 +96,41 @@ def test_resolve_cli_path_checks_localappdata(monkeypatch, tmp_path):
     exe.write_text("")
     monkeypatch.setattr("shutil.which", lambda _: None)
     assert resolve_cli_path("") == str(exe)
+
+
+def _json_line(text: str) -> subprocess.CompletedProcess:
+    return subprocess.CompletedProcess(["x"], 0, stdout=text, stderr="")
+
+
+def test_leading_upgrade_nag_before_json_is_tolerated():
+    """旧版 CLI 会在 stdout 前打印"自动升级失败，请手动升级"两行，正文 JSON 必须仍能解析。"""
+    nag = (
+        "Automatic upgrade failed: automatic upgrade from 1.0.4 to 1.0.12 failed: ...\n"
+        "Continuing with the current CLI. Please upgrade manually: install.ps1 -Force ...\n"
+    )
+    payload = {"ok": True, "data": {"data": {"Items": []}}}
+    cli = DouyinCli("x", runner=lambda argv: _json_line(nag + json.dumps(payload)))
+    assert cli.favorites() == []
+
+
+def test_nonzero_exit_uses_error_json_instead_of_hex_tail():
+    """退出码 1 时错误 JSON 在 stdout：日志应显示服务端原话，而不是十六进制尾巴。"""
+    payload = {
+        "ok": False,
+        "data": {"err_msg": "只能查自己的视频", "err_no": 28001007, "log_id": "LOG9"},
+        "error": {"code": "API_ERROR", "message": "err_no=28001007 message=只能查自己的视频 logid=LOG9", "log_id": "LOG9"},
+    }
+    cli = DouyinCli("x", runner=lambda argv: subprocess.CompletedProcess(argv, 1, stdout=json.dumps(payload), stderr=""))
+    with pytest.raises(DouyinCliError) as exc:
+        cli.video_text("1")
+    assert exc.value.kind == "API"
+    assert "只能查自己的视频" in str(exc.value) and "LOG9" in str(exc.value)
+    assert exc.value.log_id == "LOG9"
+
+
+def test_platform_restriction_marker():
+    from douyin_content_assistant.douyin.client import is_platform_restriction
+
+    assert is_platform_restriction("[API] API_ERROR：err_no=28001007 message=只能查自己的视频")
+    assert is_platform_restriction("该能力API已下线，不再支持调用")
+    assert not is_platform_restriction("[TIMEOUT] x")

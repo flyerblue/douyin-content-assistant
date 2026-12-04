@@ -301,7 +301,9 @@ export function AssetDetail({ assetId, settings, onChanged, onStatusChange, onDe
           <TranscriptView transcript={asset.transcript} clean={cleanView} />
         ) : (
           <p className="muted">
-            {asset.content_kind === 'visual' ? '没有可读的口播内容。' : '没有取到转写文本（作品可能已不可访问）。'}
+            {asset.content_kind === 'visual'
+              ? '没有可读的口播内容。'
+              : '没有取到转写文本。平台目前只允许获取你自己作品的转写（收藏的他人视频会被拒绝），具体原因见「同步与任务」里对应任务的日志。'}
           </p>
         )}
       </section>
