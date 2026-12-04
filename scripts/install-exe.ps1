@@ -21,6 +21,9 @@ $ws = New-Object -ComObject WScript.Shell
 $desktop = [Environment]::GetFolderPath("Desktop")
 $shortcut = $ws.CreateShortcut((Join-Path $desktop "抖音内容助手.lnk"))
 $shortcut.TargetPath = $target
+# 复用同名旧快捷方式（比如早期指向 vbs 的那个）时，Arguments / WindowStyle 会残留，必须显式清空
+$shortcut.Arguments = ""
+$shortcut.WindowStyle = 1
 $shortcut.WorkingDirectory = $installDir
 $shortcut.IconLocation = "$target,0"
 $shortcut.Description = "抖音内容助手：收藏 / 评论触发，自动取转写、落成 Markdown、按需蒸馏"
