@@ -81,10 +81,13 @@ class SkillsSettings(BaseModel):
 
 
 class AgentsSettings(BaseModel):
-    """agent 命令模板：prompt 固定走 stdin，命令里不需要占位符。"""
+    """agent 命令模板：prompt 固定走 stdin；`{output}` 会替换成临时文件，优先读它作为结果。"""
 
     commands: dict[str, list[str]] = Field(
-        default_factory=lambda: {"claude": ["claude", "-p"], "codex": ["codex", "exec", "-"]}
+        default_factory=lambda: {
+            "claude": ["claude", "-p"],
+            "codex": ["codex", "exec", "--output-last-message", "{output}", "-"],
+        }
     )
     timeout_seconds: int = Field(default=900, ge=10)
 

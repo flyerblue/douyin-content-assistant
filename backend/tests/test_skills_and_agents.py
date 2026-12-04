@@ -99,3 +99,47 @@ def test_fake_agent_records_prompts():
     agent = FakeAgent("输出")
     agent.run("codex", "提示")
     assert agent.prompts == [("codex", "提示")]
+
+
+def test_agent_runner_resolves_command_via_path(monkeypatch):
+    """命令名先经 shutil.which 解析（Windows 上 npm 垫片是 .CMD，CreateProcess 不认 PATHEXT）。"""
+    from douyin_content_assistant.agents import runner as runner_module
+
+    monkeypatch.setattr(
+        runner_module.shutil, "which", lambda name: sys.executable if name == "fake-python" else None
+    )
+    argv = ["fake-python", "-c", "import sys; print(sys.stdin.read().strip() + '!')"]
+    result = AgentRunner({"echo": argv}, timeout_seconds=30).run("echo", "ping")
+    assert result.output == "ping!"
+    assert result.argv[0] == sys.executable
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows .CMD 垫片")
+def test_agent_runner_runs_cmd_shim_from_path(tmp_path, monkeypatch):
+    import os
+
+    shim = tmp_path / "echo-agent.cmd"
+    shim.write_text("@findstr \"^\"\r\n", encoding="utf-8")
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    result = AgentRunner({"echo": ["echo-agent"]}, timeout_seconds=30).run("echo", "from shim")
+    assert result.output.strip() == "from shim"
+    assert result.argv[0].lower().endswith(".cmd")
+
+
+def test_output_placeholder_prefers_file_over_stdout(monkeypatch):
+    """`{output}` 替换成临时文件；文件有内容时优先于 stdout 的事件噪音，临时文件用完即删。"""
+    from douyin_content_assistant.agents import runner as runner_module
+
+    monkeypatch.setattr(runner_module.shutil, "which", lambda name: sys.executable)
+    argv = [
+        "fake-python",
+        "-c",
+        "import sys; open(sys.argv[1], 'w', encoding='utf-8').write('来自文件'); print('事件噪音')",
+        runner_module.OUTPUT_PLACEHOLDER,
+    ]
+    result = AgentRunner({"x": argv}, timeout_seconds=30).run("x", "ping")
+    assert result.output == "来自文件"
+    assert runner_module.OUTPUT_PLACEHOLDER not in " ".join(result.argv)
+    import glob
+
+    assert not glob.glob(result.argv[-1])

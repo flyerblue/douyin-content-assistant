@@ -41,7 +41,7 @@ flowchart LR
 - **幂等采集**：同一作品同一触发只处理一次；任务失败可重试，日志可查。
 - **自动分类**：启发式按口播字数判断纯画面 / 内容，阈值可调，策略可扩展。
 - **文本资产管理**（核心）：列表、全文搜索（SQLite FTS5，中文按字索引）、按状态 / 类型 / 来源 / 标签筛选、详情阅读、一键复制转写或 Markdown、标签、笔记、稍后读状态、JSON / Markdown 导出。
-- **可参数复用的 skill 步骤**：仓颉（蒸馏方法论）/ 女娲（提炼思维框架）/ 自定义提示词；读取本机 SKILL.md + 参数组 prompt，交给 claude / codex（命令可配，prompt 走 stdin）。
+- **可参数复用的 skill 步骤**：仓颉（蒸馏方法论）/ 女娲（提炼思维框架）/ 自定义提示词；读取本机 SKILL.md + 参数组 prompt，交给 claude / codex（命令可配，prompt 走 stdin，`{output}` 占位符可指定最终回复落到的文件）。
 - **企业微信通知**：群机器人 webhook，设置页可发测试消息；未配置时完全静默。
 - **桌面形态**：`python -m douyin_content_assistant` 启动本地服务并打开浏览器；装 `pywebview` 后可 `--window` 原生窗口。
 
