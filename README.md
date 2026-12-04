@@ -44,7 +44,7 @@ flowchart LR
 - **文本资产管理**（核心）：列表、全文搜索（SQLite FTS5，中文按字索引）、按状态 / 类型 / 来源 / 标签筛选、详情阅读、一键复制转写或 Markdown、标签、笔记、稍后读状态、JSON / Markdown 导出。
 - **可参数复用的 skill 步骤**：仓颉（蒸馏方法论）/ 女娲（提炼思维框架）/ 自定义提示词；读取本机 SKILL.md + 参数组 prompt，交给 claude / codex（命令可配，prompt 走 stdin，`{output}` 占位符可指定最终回复落到的文件）。
 - **企业微信通知**：群机器人 webhook，设置页可发测试消息；未配置时完全静默。
-- **桌面应用**：Windows 双击桌面快捷方式即以原生窗口打开，无终端、关窗即退、重复双击只聚焦；没装 pywebview 时自动退回浏览器。
+- **桌面应用**：Windows 单个 exe（PyInstaller），桌面快捷方式双击即用，无终端、关窗即退、重复双击只聚焦；源码模式下没装 pywebview 时自动退回浏览器。
 
 ## 快速开始
 
@@ -85,23 +85,31 @@ uv run --directory backend python -m douyin_content_assistant
 | `--data-dir <路径>` | 数据目录（默认 `%LOCALAPPDATA%\douyin-content-assistant` / `~/.local/share/douyin-content-assistant`） |
 | `--port <端口>` | 覆盖监听端口（默认 18790） |
 | `--no-browser` | 不自动打开任何界面（只起服务） |
-| `--window` | 强制原生窗口（需 `uv sync --directory backend --extra desktop`；装了默认就是窗口） |
+| `--window` | 强制原生窗口（exe 默认就是；源码模式需 `uv sync --directory backend --extra desktop`） |
 | `--browser` | 强制用浏览器，即使装了 pywebview |
 
-### 桌面应用（原生窗口，Windows）
+### 桌面应用（Windows，单个 exe）
+
+构建并安装（在仓库根目录，需要 uv、pnpm）：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\setup-desktop.ps1
+powershell -ExecutionPolicy Bypass -File scriptsuild-exe.ps1
 ```
 
-这一步会装上 pywebview（走系统自带 WebView2），并在桌面创建「抖音内容助手」快捷方式。之后：
+脚本会：生成图标 → 构建前端 → PyInstaller 打成单文件 `dist\DouyinContentAssistant.exe`（约 21 MB，内含 Python 运行时、后端、前端、WebView2 窗口）→ 复制到 `%LOCALAPPDATA%\douyin-content-assistantpp\` → 在桌面创建「抖音内容助手」快捷方式。之后：
 
-- 双击快捷方式（或仓库里的 `scripts\start-desktop.vbs`）→ 原生窗口打开，没有终端；
-- 关闭窗口 = 退出应用（服务、调度、任务线程一并收尾）；
-- 已经在运行时再双击，只会把窗口叫回来，不会起第二个实例；
-- `pnpm start` 也会自动检测：装了 pywebview 就开窗口，`pnpm start:browser` 强制浏览器。
+- 双击桌面快捷方式 → 原生窗口打开，没有终端，不依赖 uv / Node；
+- 关闭窗口 = 退出应用；
+- 已经在运行时再双击，只会把窗口叫回来（单实例）；
+- 运行日志在 `%LOCALAPPDATA%\douyin-content-assistantpp.log`。
 
-想做成单个绿色 exe（PyInstaller）可以后续加，当前用 uv 环境更稳、不会被杀软误报。
+只想重新安装已构建好的 exe：`powershell -ExecutionPolicy Bypass -File scripts\install-exe.ps1`。
+
+> 说明：exe 未做代码签名，首次运行可能出现 SmartScreen 提示，选"仍要运行"即可；PyInstaller 单文件启动时会在临时目录解包，首次打开约 4～6 秒。数据目录与源码运行方式共用，设置和资产互通。
+
+### 从源码运行（开发模式）
+
+装了 pywebview 时 `pnpm start` 会直接开原生窗口，`pnpm start:browser` 强制浏览器；`scripts\setup-desktop.ps1` 可为源码模式创建桌面快捷方式（`scripts\start-desktop.vbs` 无终端启动）。
 
 ## 数据与隐私
 

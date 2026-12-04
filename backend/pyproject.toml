@@ -19,6 +19,9 @@ desktop = ["pywebview>=5.4,<6"]
 douyin-content-assistant = "douyin_content_assistant.__main__:main"
 
 [dependency-groups]
+build = [
+  "pyinstaller>=6.10,<7",
+]
 dev = [
   "httpx2>=2.5,<3",
   "pytest>=8.4,<9",

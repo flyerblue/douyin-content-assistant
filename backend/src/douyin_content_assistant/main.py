@@ -21,7 +21,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from douyin_content_assistant import __version__
@@ -95,12 +95,24 @@ def _settings_bound_agents(store: SettingsStore):
 
 
 def default_web_dist() -> Path:
-    """打包后的页面目录：仓库内 `web/dist`，或已安装包旁的 `web-dist`。"""
+    """页面目录：源码树的 `web/dist`、PyInstaller 单文件解包目录里的 `web/dist`，或 exe 旁的 `web-dist`。"""
     here = Path(__file__).resolve().parent
-    for candidate in (here.parent.parent.parent / "web" / "dist", here.parent / "web-dist"):
+    candidates = [
+        Path(getattr(sys, "_MEIPASS", "")) / "web" / "dist",  # PyInstaller onefile 运行时目录
+        here.parent.parent.parent / "web" / "dist",  # backend/src/<包>/main.py → 仓库根
+        here.parent / "web" / "dist",  # 冻结后 <包>/main.py → 解包根
+        Path(sys.executable).resolve().parent / "web-dist",  # onedir / 绿色版：exe 旁边
+    ]
+    for candidate in candidates:
         if (candidate / "index.html").is_file():
             return candidate
-    return here.parent.parent.parent / "web" / "dist"
+    return candidates[0]
+
+
+FALLBACK_PAGE = """<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>抖音内容助手</title>
+<body style="font-family:system-ui;padding:40px;line-height:1.8"><h1>页面资源缺失</h1>
+<p>接口正常，但没有找到前端构建产物（web/dist）。
+请在仓库里执行 <code>pnpm --dir web build</code> 后重新打包。</p></body>"""
 
 
 def recover_interrupted(db: Database) -> dict:
@@ -183,6 +195,11 @@ def create_app(
     app.include_router(tags_router)
     if (dist / "index.html").is_file():
         app.mount("/", StaticFiles(directory=str(dist), html=True), name="web")
+    else:
+
+        @app.get("/", include_in_schema=False)
+        def _fallback_page() -> HTMLResponse:
+            return HTMLResponse(FALLBACK_PAGE)
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
@@ -270,6 +287,15 @@ def app_factory() -> FastAPI:
     return create_app(default_data_dir())
 
 
+def _redirect_output_when_frozen(data_dir: Path) -> None:
+    """打包成无控制台的 exe 后 stdout / stderr 是 None，日志落到数据目录，否则出错了看不到任何信息。"""
+    if not getattr(sys, "frozen", False):
+        return
+    data_dir.mkdir(parents=True, exist_ok=True)
+    log = open(data_dir / "app.log", "a", encoding="utf-8", buffering=1)  # noqa: SIM115
+    sys.stdout = sys.stderr = log
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="douyin-content-assistant", description="抖音内容助手")
     parser.add_argument("--data-dir", type=Path, default=default_data_dir(), help="数据目录")
@@ -286,6 +312,7 @@ def main(argv: list[str] | None = None) -> int:
 
     settings_store = SettingsStore(args.data_dir)
     settings = settings_store.get()
+    _redirect_output_when_frozen(args.data_dir)
     host = args.host or settings.host
     if host not in ALLOWED_HOSTS:
         print(f"只允许监听本机地址（{'/'.join(sorted(ALLOWED_HOSTS))}），当前：{host}", file=sys.stderr)
