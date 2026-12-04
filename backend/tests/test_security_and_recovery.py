@@ -170,7 +170,9 @@ def test_settings_put_rejects_bad_webhook_and_ignores_host(client):
     ok = client.put("/api/settings", json={"host": "0.0.0.0", "poll_interval_minutes": 7})
     assert ok.status_code == 200 and ok.json()["settings"]["host"] == "127.0.0.1"
     assert ok.json()["settings"]["poll_interval_minutes"] == 7
-    assert ok.json()["agents_installed"] == {"claude": True, "codex": True}
+    # 本机装没装 claude / codex 取决于环境，只断言结构
+    installed = ok.json()["agents_installed"]
+    assert set(installed) == {"claude", "codex"} and all(isinstance(v, bool) for v in installed.values())
 
 
 def test_wecom_truncates_long_content():
